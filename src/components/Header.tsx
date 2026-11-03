@@ -15,7 +15,7 @@ import type { User } from '../lib/types';
 import { cn } from '../lib/utils';
 import { Badge, Button } from './ui';
 
-export type Route = 'home' | 'library' | 'links' | 'reports' | 'api' | 'settings' | 'admin';
+export type Route = 'home' | 'library' | 'links' | 'reports' | 'api' | 'settings' | 'admin' | 'status';
 
 const navigation: { route: Route; label: string; icon: typeof Images; adminOnly?: boolean }[] = [
   { route: 'home', label: 'Upload', icon: House },
@@ -242,8 +242,8 @@ export function Footer({ version, declutter, siteName }: { version: string; decl
           <div className="flex items-center gap-3">
             <span>Your files, your storage</span>
             <span className="text-muted-foreground/60">·</span>
-            <a href="/api/health" className="font-medium text-primary hover:underline">
-              API status
+            <a href="#/status" className="font-medium text-primary hover:underline">
+              System status
             </a>
           </div>
         ) : null}

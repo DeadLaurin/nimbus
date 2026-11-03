@@ -64,6 +64,47 @@ function fileCountFor(req, scopeAll = false) {
     .get(...values);
 }
 
+apiRouter.get('/status', (req, res) => {
+  const startedAt = new Date(Date.now() - process.uptime() * 1000).toISOString();
+  let databaseOk = true;
+  let databaseLatencyMs = 0;
+  const dbStarted = process.hrtime.bigint();
+  try {
+    db.prepare('SELECT 1 AS ok').get();
+  } catch {
+    databaseOk = false;
+  }
+  databaseLatencyMs = Math.round((Number(process.hrtime.bigint() - dbStarted) / 1e6) * 10) / 10;
+  let storage = { ok: fs.existsSync(config.uploadsDir), freeBytes: null, totalBytes: null };
+  try {
+    const stats = fs.statfsSync(config.uploadsDir);
+    storage = {
+      ok: true,
+      freeBytes: Number(stats.bavail) * Number(stats.bsize),
+      totalBytes: Number(stats.blocks) * Number(stats.bsize),
+    };
+  } catch {
+    storage.ok = false;
+  }
+  const settings = getSettings();
+  const fileCount = db.prepare('SELECT COUNT(*) AS count FROM files').get().count || 0;
+  const userCount = db.prepare("SELECT COUNT(*) AS count FROM users WHERE status = 'active'").get().count || 0;
+  res.json({
+    ok: databaseOk && storage.ok,
+    version: config.version,
+    siteName: settings.site_name || 'Nimbus',
+    siteUrl: publicBaseUrl(req),
+    startedAt,
+    uptimeSeconds: Math.floor(process.uptime()),
+    database: { ok: databaseOk, latencyMs: databaseLatencyMs },
+    storage,
+    counts: { files: Number(fileCount), activeUsers: Number(userCount) },
+    caddy: { mode: settings.caddy_mode || 'none', enabled: settings.caddy_enabled === '1' },
+    lastBackupAt: settings.last_backup_at || null,
+    now: nowIso(),
+  });
+});
+
 apiRouter.get('/bootstrap', (req, res) => {
   const settings = getSettings();
   const passkeys = Number(db.prepare('SELECT COUNT(*) AS count FROM passkeys').get().count || 0);
@@ -585,6 +626,42 @@ apiRouter.delete('/tokens/:id', requireSession, (req, res) => {
   res.json({ ok: true });
 });
 
+function serializeShortLink(req, row) {
+  return {
+    id: row.id,
+    code: row.code,
+    url: row.url,
+    title: row.title || null,
+    shortUrl: shortLinkUrl(req, row.code),
+    clicks: Number(row.clicks || 0),
+    maxClicks: Number(row.max_clicks || 0),
+    active: row.active !== 0,
+    locked: row.locked === 1,
+    expiresAt: row.expires_at || null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at || row.created_at,
+    ownerId: row.user_id,
+    ownerName: row.owner_name || null,
+  };
+}
+
+function shortLinkExpiry(value) {
+  if (value == null || value === '') return null;
+  if (/^\d{4}-\d{2}-\d{2}T/.test(String(value))) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return 'invalid';
+    return date.toISOString();
+  }
+  return parseDeletesAt(value);
+}
+
+function shortLinkCode(value) {
+  const code = String(value || '').trim();
+  if (!code) return null;
+  if (!/^[A-Za-z0-9_-]{3,32}$/.test(code)) return false;
+  return code;
+}
+
 apiRouter.get('/short-links', requireAuth, (req, res) => {
   const all = isAdmin(req) && String(req.query.scope || 'all') !== 'mine';
   const rows = all
@@ -595,19 +672,14 @@ apiRouter.get('/short-links', requireAuth, (req, res) => {
         )
         .all()
     : db
-        .prepare('SELECT * FROM short_links WHERE user_id = ? ORDER BY created_at DESC LIMIT 100')
+        .prepare(
+          `SELECT sl.*, u.username AS owner_name FROM short_links sl
+           JOIN users u ON u.id = sl.user_id
+           WHERE sl.user_id = ? ORDER BY sl.created_at DESC LIMIT 100`,
+        )
         .all(req.user.id);
   res.json({
-    links: rows.map((row) => ({
-      id: row.id,
-      code: row.code,
-      url: row.url,
-      shortUrl: shortLinkUrl(req, row.code),
-      clicks: row.clicks,
-      createdAt: row.created_at,
-      ownerId: row.user_id,
-      ownerName: row.owner_name || null,
-    })),
+    links: rows.map((row) => serializeShortLink(req, row)),
     scope: all ? 'all' : 'mine',
   });
 });
@@ -618,25 +690,37 @@ function createShortLink(req, res) {
     res.status(400).json({ error: 'a valid http(s) URL is required' });
     return;
   }
-  let code = shortCode(7);
-  for (let attempts = 0; attempts < 8; attempts += 1) {
+  const requestedCode = shortLinkCode(req.body?.code);
+  if (requestedCode === false) {
+    res.status(400).json({ error: 'short code must be 3-32 letters, numbers, underscores, or dashes' });
+    return;
+  }
+  const expiry = shortLinkExpiry(req.body?.expiresAt ?? req.body?.deletesAt);
+  if (expiry === 'invalid') {
+    res.status(400).json({ error: 'invalid expiration date' });
+    return;
+  }
+  let code = requestedCode || shortCode(7);
+  if (requestedCode && db.prepare('SELECT 1 FROM short_links WHERE code = ?').get(code)) {
+    res.status(409).json({ error: 'that short code is already in use' });
+    return;
+  }
+  for (let attempts = 0; !requestedCode && attempts < 8; attempts += 1) {
     if (!db.prepare('SELECT 1 FROM short_links WHERE code = ?').get(code)) break;
     code = shortCode(8);
   }
   const id = randomId(8);
+  const now = nowIso();
+  const title = String(req.body?.title || '').trim().slice(0, 80) || null;
+  const maxClicks = Math.max(0, Math.min(1_000_000, Number(req.body?.maxClicks) || 0));
   db.prepare(
-    'INSERT INTO short_links (id, code, url, user_id, created_at) VALUES (?, ?, ?, ?, ?)',
-  ).run(id, code, target, req.user.id, nowIso());
+    `INSERT INTO short_links (id, code, url, user_id, title, expires_at, max_clicks, active, locked, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)`,
+  ).run(id, code, target, req.user.id, title, expiry, maxClicks, now, now);
+  const row = db.prepare('SELECT * FROM short_links WHERE id = ?').get(id);
   const shortUrl = shortLinkUrl(req, code);
   const payload = {
-    link: {
-      id,
-      code,
-      url: target,
-      shortUrl,
-      clicks: 0,
-      createdAt: nowIso(),
-    },
+    link: serializeShortLink(req, row),
     url: shortUrl,
     shortUrl,
     code,
@@ -647,6 +731,70 @@ function createShortLink(req, res) {
   }
   res.status(201).json(payload);
 }
+
+apiRouter.patch('/short-links/:id', requireAuth, (req, res) => {
+  const row = db.prepare('SELECT * FROM short_links WHERE id = ?').get(req.params.id);
+  if (!row || (row.user_id !== req.user.id && !isAdmin(req))) {
+    res.status(404).json({ error: 'link not found' });
+    return;
+  }
+  const editableKeys = ['title', 'url', 'code', 'expiresAt', 'deletesAt', 'maxClicks'];
+  const requestedEdits = editableKeys.filter((key) => key in (req.body || {}));
+  if (row.locked && requestedEdits.length) {
+    res.status(423).json({ error: 'this link is locked; unlock it before editing' });
+    return;
+  }
+  const patch = {};
+  if ('title' in (req.body || {})) patch.title = String(req.body.title || '').trim().slice(0, 80) || null;
+  if ('url' in (req.body || {})) {
+    const target = cleanUrl(req.body.url);
+    if (!target) {
+      res.status(400).json({ error: 'a valid http(s) URL is required' });
+      return;
+    }
+    patch.url = target;
+  }
+  if ('code' in (req.body || {})) {
+    const code = shortLinkCode(req.body.code);
+    if (!code) {
+      res.status(400).json({ error: 'short code must be 3-32 letters, numbers, underscores, or dashes' });
+      return;
+    }
+    if (db.prepare('SELECT 1 FROM short_links WHERE code = ? AND id <> ?').get(code, row.id)) {
+      res.status(409).json({ error: 'that short code is already in use' });
+      return;
+    }
+    patch.code = code;
+  }
+  if ('expiresAt' in (req.body || {}) || 'deletesAt' in (req.body || {})) {
+    const expiry = shortLinkExpiry(req.body.expiresAt ?? req.body.deletesAt);
+    if (expiry === 'invalid') {
+      res.status(400).json({ error: 'invalid expiration date' });
+      return;
+    }
+    patch.expires_at = expiry;
+  }
+  if ('maxClicks' in (req.body || {})) {
+    patch.max_clicks = Math.max(0, Math.min(1_000_000, Number(req.body.maxClicks) || 0));
+  }
+  if ('active' in (req.body || {})) patch.active = req.body.active ? 1 : 0;
+  if ('locked' in (req.body || {})) patch.locked = req.body.locked ? 1 : 0;
+  if (!Object.keys(patch).length) {
+    res.json({ link: serializeShortLink(req, row) });
+    return;
+  }
+  patch.updated_at = nowIso();
+  const columns = Object.keys(patch);
+  db.prepare(`UPDATE short_links SET ${columns.map((column) => `${column} = ?`).join(', ')} WHERE id = ?`).run(
+    ...columns.map((column) => patch[column]),
+    row.id,
+  );
+  const updated = db
+    .prepare('SELECT sl.*, u.username AS owner_name FROM short_links sl JOIN users u ON u.id = sl.user_id WHERE sl.id = ?')
+    .get(row.id);
+  apiLog.info('short link updated', { actorId: req.user.id, linkId: row.id, fields: columns });
+  res.json({ link: serializeShortLink(req, updated) });
+});
 
 apiRouter.post('/short-links', requireAuth, createShortLink);
 apiRouter.post('/shorten', requireUploadAuth, (req, res, next) => {

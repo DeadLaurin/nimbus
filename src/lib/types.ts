@@ -86,6 +86,9 @@ export interface AdminServerStats {
     todayBytes: number;
     bandwidthBytes: number;
     bandwidth7d: number;
+    range: string;
+    rangeDays: number;
+    bucketDays: number;
   };
   series: AdminStatsPoint[];
   users: {
@@ -109,6 +112,7 @@ export interface AdminServerStats {
     ext: string;
     size: number;
     views: number;
+    ownerId: string;
     ownerName: string;
   }[];
 }
@@ -183,9 +187,15 @@ export interface ShortLink {
   id: string;
   code: string;
   url: string;
+  title?: string | null;
   shortUrl: string;
   clicks: number;
+  maxClicks?: number;
+  active?: boolean;
+  locked?: boolean;
+  expiresAt?: string | null;
   createdAt: string;
+  updatedAt?: string;
   ownerId?: string | null;
   ownerName?: string | null;
 }

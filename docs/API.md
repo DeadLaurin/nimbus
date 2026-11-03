@@ -315,20 +315,34 @@ Content-Type: application/json
 {"url":"https://example.com/a/long/path"}
 ```
 
-Returns `{link:{...},url,shortUrl,code}`. `GET /s/:code` redirects and increments
-views. `GET /api/short-links` returns own links for members and all links for
-admins.
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/short-links` | Create with `url`, optional `title`, `code`, `expiresAt`, `maxClicks` |
+| `GET` | `/api/short-links` | List links (admin can list all) |
+| `PATCH` | `/api/short-links/:id` | Edit or lock/unlock/enable/disable |
+| `DELETE` | `/api/short-links/:id` | Delete a link |
+
+Returns `{link:{...},url,shortUrl,code}`. Links support `title`, custom `code`,
+`expiresAt`, `maxClicks`, `active`, and `locked`. Locked links reject edits until
+unlocked; disabled, expired, or click-limited links return `410`. `GET /s/:code`
+redirects and increments clicks. `GET /api/short-links` returns own links for
+members and all links for admins.
+
+`GET /api/status` is public and returns uptime, version, database latency, storage
+capacity, active user/file counts, Caddy mode, and last backup time without
+secrets.
 
 ## Administration
 
-All `/api/admin/*` routes require an administrator session or token.
+All `/api/admin/*` routes require an administrator browser session. API tokens are
+rejected for administrator actions.
 
 ### Users
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/admin/overview` | Totals, recent accounts, recent files |
-| `GET` | `/api/admin/stats` | Server-wide totals, charts, per-user totals, bandwidth, top files |
+| `GET` | `/api/admin/stats?range=7d|30d|90d|365d|all` | Server-wide totals, charts, per-user totals, bandwidth, top files |
 | `GET` | `/api/admin/users` | List/search/filter by role/status |
 | `POST` | `/api/admin/users` | Create account |
 | `GET` | `/api/admin/users/:id` | Account + recent files |

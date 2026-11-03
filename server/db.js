@@ -124,7 +124,13 @@ db.exec(`
     code TEXT NOT NULL UNIQUE,
     url TEXT NOT NULL,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT,
+    expires_at TEXT,
+    max_clicks INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    locked INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
+    updated_at TEXT,
     clicks INTEGER NOT NULL DEFAULT 0
   );
 
@@ -236,6 +242,14 @@ db.exec(`
 `);
 
 // Upgrade databases created by the 0.1 prototype.
+if (tableExists('short_links')) {
+  ensureColumn('short_links', 'title TEXT');
+  ensureColumn('short_links', 'expires_at TEXT');
+  ensureColumn('short_links', 'max_clicks INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('short_links', 'active INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('short_links', 'locked INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('short_links', 'updated_at TEXT');
+}
 if (tableExists('folders')) ensureColumn('folders', 'is_public INTEGER NOT NULL DEFAULT 0');
 if (tableExists('users')) {
   ensureColumn('users', 'role TEXT NOT NULL DEFAULT \'user\'');
@@ -261,6 +275,14 @@ if (tableExists('users')) {
   }
 }
 if (tableExists('sessions')) ensureColumn('sessions', 'ip TEXT');
+if (tableExists('short_links')) {
+  ensureColumn('short_links', 'title TEXT');
+  ensureColumn('short_links', 'expires_at TEXT');
+  ensureColumn('short_links', 'max_clicks INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('short_links', 'active INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('short_links', 'locked INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('short_links', 'updated_at TEXT');
+}
 if (tableExists('folders')) ensureColumn('folders', 'is_public INTEGER NOT NULL DEFAULT 0');
 if (tableExists('users')) {
   ensureColumn('users', 'avatar TEXT');

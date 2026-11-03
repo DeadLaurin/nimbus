@@ -3,6 +3,37 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-11-03
+
+### Added
+
+- Admin statistics range selector: 7 days, 30 days, 90 days, one year, or all
+  time, with adaptive buckets so long ranges stay readable.
+- Clickable most-viewed files on the admin Statistics tab open the file's gallery
+  context and detail statistics.
+- Full short-link management: custom codes, titles, expiry, click limits, active
+  state, locking, editing, unlocking, and deletion.
+- Public Nimbus status page at `/#/status` with live API/database/storage/proxy
+  health, uptime, versions, capacity, backup age, and 15-second refresh.
+- Zipline migration documentation and a portable checkout-relative importer.
+- Mobile polish: 16px form controls to prevent iOS focus zoom, no horizontal
+  drift, touch-action cleanup, reduced-motion support, and safer bottom navigation
+  spacing.
+
+### Changed
+
+- Footer status link now opens the in-app health page instead of raw JSON.
+- Statistics charts remain line/area graphs and now support long-range buckets.
+- Public status endpoint exposes no account, file, or credential data.
+
+### Security
+
+- `sharp` 0.35.5 with clean production/full dependency audits.
+- Hardened auth, 2FA limits, session-only security enrollment, token/passkey
+  revocation, forced-password enforcement, Caddy/git validation, update env
+  isolation, backup secret redaction, upload cleanup/quota accounting, cache/view
+  limits, image decode limits, private permissions, CSP/HSTS, and audited downloads.
+
 ## [0.6.0] - 2026-11-03
 
 ### Added

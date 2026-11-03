@@ -126,6 +126,20 @@ pause, download, and stream entries over SSE.
 Caddy output is in `data/logs/caddy.log` and Caddy access logs are
 `data/logs/caddy-access.log`.
 
+## Importing from Zipline
+
+Use `scripts/import-zipline.mjs` for a Zipline v4 export. Stop Nimbus, copy the
+Zipline uploads into `data/uploads/`, and run the script with the export JSON:
+
+```bash
+node scripts/import-zipline.mjs /path/to/export.json --dry-run
+node scripts/import-zipline.mjs /path/to/export.json
+```
+
+The utility uses the checkout's `DATA_DIR`, preserves existing admin ownership,
+creates migrated users with temporary passwords and forced password changes, and
+regenerates thumbnails. Take a backup first and test with `--dry-run`.
+
 ## Uninstall
 
 Both deployment modes have an uninstaller. It preserves the database, uploads,

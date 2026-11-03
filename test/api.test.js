@@ -465,6 +465,62 @@ test('api tokens authorize uploads and can be revoked', async () => {
   assert.equal(revoke.status, 200);
 });
 
+test('short links can be edited, locked, disabled, and deleted', async () => {
+  const created = await json('/api/short-links', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({
+      url: 'https://example.com/one',
+      title: 'Campaign',
+      code: 'campaign1',
+      maxClicks: 5,
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    }),
+  });
+  assert.equal(created.response.status, 201);
+  assert.equal(created.body.link.code, 'campaign1');
+  assert.equal(created.body.link.title, 'Campaign');
+  const id = created.body.link.id;
+  const locked = await json(`/api/short-links/${id}`, {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ locked: true }),
+  });
+  assert.equal(locked.response.status, 200);
+  assert.equal(locked.body.link.locked, true);
+  const blocked = await json(`/api/short-links/${id}`, {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ url: 'https://example.com/two' }),
+  });
+  assert.equal(blocked.response.status, 423);
+  const disabled = await json(`/api/short-links/${id}`, {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ active: false, locked: false }),
+  });
+  assert.equal(disabled.response.status, 200);
+  assert.equal(disabled.body.link.active, false);
+  const redirect = await api('/s/campaign1', { redirect: 'manual' });
+  assert.equal(redirect.status, 410);
+  const deleted = await api(`/api/short-links/${id}`, {
+    method: 'DELETE',
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(deleted.status, 200);
+});
+
+test('public status endpoint reports service health without secrets', async () => {
+  const status = await json('/api/status');
+  assert.equal(status.response.status, 200);
+  assert.equal(status.body.ok, true);
+  assert.equal(typeof status.body.version, 'string');
+  assert.equal(status.body.database.ok, true);
+  assert.equal(typeof status.body.storage.ok, 'boolean');
+  assert.equal(status.body.counts.activeUsers >= 1, true);
+  assert.equal(status.body.hasOwnProperty('githubToken'), false);
+});
+
 test('backups create, list, download, and delete', async () => {
   const create = await json('/api/admin/backups', {
     method: 'POST',
@@ -512,11 +568,13 @@ test('per-user backups create, download, and delete', async () => {
 test('server-wide and personal statistics include views and charts', async () => {
   const view = await api(new URL(aliceFileUrl).pathname);
   assert.equal(view.status, 200);
-  const stats = await json('/api/admin/stats', { headers: { cookie: adminCookie } });
+  const stats = await json('/api/admin/stats?range=all', { headers: { cookie: adminCookie } });
   assert.equal(stats.response.status, 200);
+  assert.equal(stats.body.totals.range, 'all');
+  assert.ok(stats.body.series.length >= 1);
   assert.ok(stats.body.totals.users >= 2);
   assert.ok(stats.body.totals.files >= 1);
-  assert.equal(stats.body.series.length, 7);
+  assert.ok(stats.body.series.length >= 1);
   assert.ok(stats.body.series.some((point) => point.views > 0));
   assert.ok(stats.body.users.some((user) => user.username === 'alice'));
   assert.ok(Array.isArray(stats.body.topFiles));

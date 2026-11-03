@@ -22,6 +22,7 @@ import { UploadSuccessDialog } from './components/UploadSuccessDialog';
 import { LibraryPage, type LibraryView } from './pages/LibraryPage';
 import { HomePage } from './pages/HomePage';
 import { RegisterPage } from './pages/RegisterPage';
+import { StatusPage } from './pages/StatusPage';
 import { LinksPage } from './pages/LinksPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { ApiPage } from './pages/ApiPage';
@@ -52,7 +53,7 @@ type ConfirmTarget =
 
 function readRoute(): Route {
   const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0];
-  if (['home', 'library', 'links', 'reports', 'api', 'settings', 'admin'].includes(raw)) return raw as Route;
+  if (['home', 'library', 'links', 'reports', 'api', 'settings', 'admin', 'status'].includes(raw)) return raw as Route;
   return 'home';
 }
 
@@ -395,6 +396,22 @@ function NimbusApp() {
     notify({ title: 'Short link created', description: result.link.shortUrl });
   }
 
+  async function openAdminFile(fileId: string) {
+    try {
+      const result = await api.get<{ file: FileItem }>(`/api/files/${encodeURIComponent(fileId)}`);
+      setDetailFile(result.file);
+    } catch (caught) {
+      notify({ title: 'Could not open file', description: caught instanceof Error ? caught.message : 'Try again', tone: 'error' });
+    }
+  }
+
+  async function updateLink(link: ShortLink, changes: Record<string, unknown>) {
+    const result = await api.patch<{ link: ShortLink }>(`/api/short-links/${link.id}`, changes);
+    setLinks((current) => current.map((item) => (item.id === link.id ? result.link : item)));
+    notify({ title: 'Short link updated', description: result.link.shortUrl });
+    return result.link;
+  }
+
   async function updateFolderVisibility(folder: Folder, isPublic: boolean) {
     const result = await api.patch<{ folder: Folder }>(`/api/folders/${folder.id}`, { isPublic });
     setFolders((current) => current.map((item) => (item.id === folder.id ? result.folder : item)));
@@ -481,6 +498,7 @@ function NimbusApp() {
   if (checking) return <BootScreen />;
 
   if (!user) {
+    if (route === 'status') return <StatusPage bootstrap={bootstrap} standalone />;
     if (registerCode) {
       return (
         <RegisterPage
@@ -603,6 +621,8 @@ function NimbusApp() {
             </div>
           </div>
         ) : null}
+        {route === 'status' ? <StatusPage bootstrap={bootstrap} /> : null}
+
         {route === 'home' ? (
           <HomePage
             user={user}
@@ -666,6 +686,7 @@ function NimbusApp() {
             loading={linksLoading}
             isAdmin={user.role === 'admin'}
             onCreate={createLink}
+            onUpdate={updateLink}
             onDelete={(link) => setConfirmTarget({ kind: 'link', item: link })}
           />
         ) : null}
@@ -721,12 +742,13 @@ function NimbusApp() {
                 setOwnerFilter(ownerId);
                 navigate('library');
               }}
+              onOpenFile={openAdminFile}
             />
           </Suspense>
         ) : null}
       </div>
 
-      <Footer version={bootstrap?.version || '0.6.0'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
+      <Footer version={bootstrap?.version || '1.0.0'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
 
       <UploadDialog
         open={uploadOpen}

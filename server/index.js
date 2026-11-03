@@ -89,6 +89,10 @@ app.get('/s/:code', (req, res) => {
   const row = db
     .prepare('SELECT * FROM short_links WHERE code = ?')
     .get(String(req.params.code));
+  if (row && (row.active === 0 || (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) || (row.max_clicks > 0 && Number(row.clicks) >= Number(row.max_clicks)))) {
+    res.status(410).type('html').send(`<!doctype html><html><head><meta charset="utf-8"><title>Link unavailable · Nimbus</title><style>body{background:#101014;color:#f2f2f4;font-family:ui-sans-serif,system-ui;display:grid;place-items:center;min-height:100dvh;margin:0}main{text-align:center;padding:32px}b{color:#e9a24b}</style></head><body><main><h1>Link unavailable</h1><p>This short link is disabled, expired, or has reached its click limit.</p><p><b>Nimbus</b></p></main></body></html>`);
+    return;
+  }
   if (!row) {
     res
       .status(404)

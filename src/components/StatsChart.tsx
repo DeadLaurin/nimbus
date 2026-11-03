@@ -47,9 +47,11 @@ function LineGraph({
         ))}
       </svg>
       <div className="mt-2 flex gap-1.5">
-        {labels.map((label, index) => (
-          <span key={index} className="flex-1 text-center text-[9px] text-muted-foreground">{label}</span>
-        ))}
+        {labels.map((label, index) => {
+          const every = Math.max(1, Math.ceil(labels.length / 7));
+          const visible = index === 0 || index === labels.length - 1 || index % every === 0;
+          return <span key={index} className="flex-1 text-center text-[9px] text-muted-foreground">{visible ? label : ''}</span>;
+        })}
       </div>
     </div>
   );

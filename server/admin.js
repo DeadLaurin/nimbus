@@ -727,11 +727,30 @@ adminRouter.get('/audit', (req, res) => {
 // ---- Server statistics ----------------------------------------------------
 
 adminRouter.get('/stats', (req, res) => {
-  const days = 7;
+  const range = String(req.query.range || '7d');
+  const rangeDays = { '7d': 7, '30d': 30, '90d': 90, '365d': 365 }[range] || 7;
   const start = new Date();
-  start.setUTCDate(start.getUTCDate() - (days - 1));
+  if (range === 'all') {
+    const earliest = db
+      .prepare(
+        `SELECT MIN(created_at) AS value FROM (
+          SELECT created_at FROM files UNION ALL SELECT created_at FROM audit_log WHERE action = 'file.view'
+        )`,
+      )
+      .get()?.value;
+    if (earliest) {
+      start.setTime(new Date(earliest).getTime());
+    } else {
+      start.setUTCDate(start.getUTCDate() - 6);
+    }
+  } else {
+    start.setUTCDate(start.getUTCDate() - (rangeDays - 1));
+  }
   start.setUTCHours(0, 0, 0, 0);
   const startIso = start.toISOString();
+  const spanDays = Math.max(1, Math.ceil((Date.now() - start.getTime()) / 86_400_000));
+  const bucketDays = Math.max(1, Math.ceil(spanDays / 90));
+  const bucketCount = Math.ceil(spanDays / bucketDays);
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
   const todayIso = today.toISOString();
@@ -785,18 +804,29 @@ adminRouter.get('/stats', (req, res) => {
   const filesByDay = new Map(fileRows.map((row) => [row.day, row]));
   const viewsByDay = new Map(viewRows.map((row) => [row.day, row]));
   const series = [];
-  for (let index = 0; index < days; index += 1) {
-    const date = new Date(start.getTime() + index * 86_400_000);
-    const key = date.toISOString().slice(0, 10);
-    const fileRow = filesByDay.get(key);
-    const viewRow = viewsByDay.get(key);
+  for (let index = 0; index < bucketCount; index += 1) {
+    const bucketStart = new Date(start.getTime() + index * bucketDays * 86_400_000);
+    const bucketEnd = new Date(start.getTime() + (index + 1) * bucketDays * 86_400_000);
+    let count = 0;
+    let bytes = 0;
+    let views = 0;
+    let bandwidth = 0;
+    for (let day = new Date(bucketStart); day < bucketEnd; day.setUTCDate(day.getUTCDate() + 1)) {
+      const key = day.toISOString().slice(0, 10);
+      count += Number(filesByDay.get(key)?.count || 0);
+      bytes += Number(filesByDay.get(key)?.bytes || 0);
+      views += Number(viewsByDay.get(key)?.views || 0);
+      bandwidth += Number(viewsByDay.get(key)?.bandwidth || 0);
+    }
     series.push({
-      day: key,
-      label: date.toLocaleDateString('en-US', { weekday: 'short' }),
-      count: Number(fileRow?.count || 0),
-      bytes: Number(fileRow?.bytes || 0),
-      views: Number(viewRow?.views || 0),
-      bandwidth: Number(viewRow?.bandwidth || 0),
+      day: bucketStart.toISOString().slice(0, 10),
+      label: bucketDays > 1
+        ? bucketStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+        : bucketStart.toLocaleDateString('en-US', { weekday: 'short' }),
+      count,
+      bytes,
+      views,
+      bandwidth,
     });
   }
 
@@ -823,7 +853,7 @@ adminRouter.get('/stats', (req, res) => {
   );
   const topFiles = db
     .prepare(
-      `SELECT f.id, f.name, f.original_name, f.mime, f.ext, f.size, f.views, u.username AS owner_name
+      `SELECT f.id, f.name, f.original_name, f.mime, f.ext, f.size, f.views, f.user_id, u.username AS owner_name
        FROM files f JOIN users u ON u.id = f.user_id
        WHERE f.expires_at IS NULL OR f.expires_at > ?
        ORDER BY f.views DESC, f.size DESC LIMIT 10`,
@@ -842,6 +872,9 @@ adminRouter.get('/stats', (req, res) => {
       todayBytes: Number(todayRow.bytes || 0),
       bandwidthBytes: Number(bandwidth.bytes || 0),
       bandwidth7d: Number(bandwidth7d.bytes || 0),
+      range,
+      rangeDays: spanDays,
+      bucketDays,
     },
     series,
     users: perUser.map((row) => ({
@@ -867,6 +900,7 @@ adminRouter.get('/stats', (req, res) => {
       ext: row.ext,
       size: Number(row.size || 0),
       views: Number(row.views || 0),
+      ownerId: row.user_id,
       ownerName: row.owner_name,
     })),
   });

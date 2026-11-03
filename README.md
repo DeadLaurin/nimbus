@@ -117,6 +117,37 @@ No administrator or demo data is created automatically. The setup wizard creates
 the owner, stores the site name and canonical URL, and optionally installs
 managed Caddy.
 
+## Importing from Zipline
+
+Nimbus includes a migration utility at
+[`scripts/import-zipline.mjs`](scripts/import-zipline.mjs). It imports Zipline v4
+users, folders, files, short links, metadata, and regenerated thumbnails.
+
+1. Create a fresh Nimbus backup.
+2. Stop Nimbus so the import has exclusive database access.
+3. Copy Zipline's upload files into Nimbus `data/uploads/`.
+4. Export Zipline to JSON.
+5. Dry-run first:
+
+```bash
+node scripts/import-zipline.mjs /path/to/zipline-export.json --dry-run
+```
+
+6. Run the import:
+
+```bash
+node scripts/import-zipline.mjs /path/to/zipline-export.json
+```
+
+The script runs against the Nimbus installation containing it, reads its
+`DATA_DIR`, reuses the owner account, creates migrated users with temporary
+passwords and `must_change_password`, and reports skipped/missing files. Argon2
+password hashes from Zipline are not portable, so those users must reset their
+passwords.
+
+Nimbus 1.0 is the first stable API/data-model release. See
+[docs/VERSIONS.md](docs/VERSIONS.md) for the subversion path.
+
 ## Choosing how to serve Nimbus
 
 ### Existing reverse proxy
@@ -373,7 +404,7 @@ Managed Caddy can be selected in the first-run wizard in both modes.
 ```bash
 npm run dev        # API + Vite with HMR
 npm run build      # production bundle
-npm test           # 29 API/security/operations tests
+npm test           # 31 API/security/operations tests
 npx tsc --noEmit   # frontend types
 ```
 

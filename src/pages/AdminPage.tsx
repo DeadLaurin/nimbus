@@ -78,6 +78,7 @@ export function AdminPage({
   onSettingsChanged,
   onNavigate,
   onViewUserFiles,
+  onOpenFile,
 }: {
   user: User;
   bootstrap: Bootstrap | null;
@@ -85,6 +86,7 @@ export function AdminPage({
   onSettingsChanged: () => Promise<void>;
   onNavigate: (route: 'library' | 'reports' | 'settings' | 'admin') => void;
   onViewUserFiles: (ownerId: string) => void;
+  onOpenFile: (fileId: string) => void;
 }) {
   const [tab, setTab] = useState<AdminTab>('overview');
   return (
@@ -101,7 +103,7 @@ export function AdminPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '0.6.0'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '1.0.0'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner
@@ -134,7 +136,7 @@ export function AdminPage({
       {tab === 'overview' ? <OverviewTab onTab={setTab} onNavigate={onNavigate} /> : null}
       {tab === 'users' ? <UsersTab currentUser={user} onChanged={onDataChanged} onViewUserFiles={onViewUserFiles} /> : null}
       {tab === 'invites' ? <InvitesTab /> : null}
-      {tab === 'statistics' ? <StatisticsTab onViewUserFiles={onViewUserFiles} /> : null}
+      {tab === 'statistics' ? <StatisticsTab onViewUserFiles={onViewUserFiles} onOpenFile={onOpenFile} /> : null}
       {tab === 'audit' ? <AuditTab /> : null}
       {tab === 'reports' ? <ReportsTab onChanged={onDataChanged} /> : null}
       {tab === 'backups' ? <BackupsTab /> : null}
@@ -339,18 +341,21 @@ interface EditUserForm {
   mustChangePassword: boolean;
 }
 
-function StatisticsTab({ onViewUserFiles }: { onViewUserFiles: (ownerId: string) => void }) {
+function StatisticsTab({ onViewUserFiles, onOpenFile }: { onViewUserFiles: (ownerId: string) => void; onOpenFile: (fileId: string) => void }) {
   const [stats, setStats] = useState<AdminServerStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [range, setRange] = useState('7d');
 
   useEffect(() => {
+    setLoading(true);
+    setError('');
     api
-      .get<AdminServerStats>('/api/admin/stats')
+      .get<AdminServerStats>(`/api/admin/stats?range=${range}`)
       .then(setStats)
       .catch((caught) => setError(message(caught)))
       .finally(() => setLoading(false));
-  }, []);
+  }, [range]);
 
   if (loading) return <SpinnerBlock label="Loading server statistics…" />;
   if (!stats) return <p className="glass-card rounded-2xl p-8 text-center text-xs text-destructive">{error || 'Could not load statistics.'}</p>;
@@ -372,6 +377,13 @@ function StatisticsTab({ onViewUserFiles }: { onViewUserFiles: (ownerId: string)
             <h2 className="text-sm font-semibold">Server activity</h2>
             <p className="text-2xs text-muted-foreground">Uploads, views, volume, and delivered bandwidth.</p>
           </div>
+          <Select value={range} onChange={(event) => setRange(event.target.value)} className="h-8 w-auto text-xs" aria-label="Statistics range">
+            <option value="7d">Last 7 days</option>
+            <option value="30d">Last 30 days</option>
+            <option value="90d">Last 90 days</option>
+            <option value="365d">Last year</option>
+            <option value="all">All time</option>
+          </Select>
         </div>
         <div className="p-4">
           <StatsChart series={stats.series} bandwidth />
@@ -431,13 +443,21 @@ function StatisticsTab({ onViewUserFiles }: { onViewUserFiles: (ownerId: string)
         {stats.topFiles.length ? (
           <div className="divide-y divide-border/30">
             {stats.topFiles.map((file) => (
-              <div key={file.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+              <button
+                key={file.id}
+                type="button"
+                onClick={() => {
+                  onViewUserFiles(file.ownerId);
+                  onOpenFile(file.id);
+                }}
+                className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-xs transition-colors hover:bg-secondary/25"
+              >
                 <div className="min-w-0">
                   <p className="truncate font-medium">{file.originalName || file.name}</p>
                   <p className="text-[10px] text-muted-foreground">@{file.ownerName} · {formatBytes(file.size)}</p>
                 </div>
-                <span className="shrink-0 text-2xs text-muted-foreground">{file.views} views</span>
-              </div>
+                <span className="flex shrink-0 items-center gap-1 text-2xs text-muted-foreground">{file.views} views <ChevronRight className="size-3.5" aria-hidden="true" /></span>
+              </button>
             ))}
           </div>
         ) : <p className="px-4 py-8 text-center text-xs text-muted-foreground">No files yet.</p>}
