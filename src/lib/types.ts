@@ -290,6 +290,7 @@ export interface AdminSettings {
     gitRemote: string;
     gitBranch: string;
     restartCommandConfigured: boolean;
+    githubTokenConfigured: boolean;
   };
 }
 

@@ -266,6 +266,7 @@ Copy `.env.example` to `.env`:
 | `NIMBUS_GIT_REMOTE` | `origin` | Update remote |
 | `NIMBUS_GIT_BRANCH` | `main` | Update branch |
 | `NIMBUS_UPDATE_RESTART_CMD` | empty | Supervisor restart command |
+| `NIMBUS_GITHUB_TOKEN` | empty | Private-repo token for update checks/pulls |
 | `NIMBUS_SECRET` | generated | Instance secret persisted in `data/` |
 
 Site-level defaults (max users, default quota/upload/file limits, backups, update

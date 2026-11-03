@@ -28,8 +28,9 @@ All notable changes to Nimbus are documented here. Versions follow
 - Managed Caddy setup: a verified, self-contained Caddy binary download, generated
   Caddyfile, process supervision, automatic boot check, status, and logs.
 - Git-backed web updates with update checks, safe working-tree guards, a
-  pre-update backup, build logs, restart-command or self-restart support, and
-  optional automatic updates.
+  pre-update backup, build logs, restart-command or self-restart support,
+  optional automatic updates, and private-repository credentials via
+  `NIMBUS_GITHUB_TOKEN`.
 - Backup creation, download, deletion, retention, and scheduled rotation of the
   SQLite database, uploads, and thumbnails. Sessions are stripped from snapshots.
 - Structured logging with console, daily JSONL file, in-memory ring, and live SSE

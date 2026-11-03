@@ -1484,6 +1484,7 @@ function ServerTab({
           <ServerRow label="Public uploads" value={settings?.environment.publicUploads ? 'enabled' : 'off'} />
           <ServerRow label="Secure cookies" value={settings?.environment.secureCookies ? 'yes' : 'no'} />
           <ServerRow label="Restart command" value={settings?.environment.restartCommandConfigured ? 'configured' : 'not set'} />
+          <ServerRow label="Git token" value={settings?.environment.githubTokenConfigured ? 'configured' : 'ambient credentials'} />
         </dl>
       </section>
 

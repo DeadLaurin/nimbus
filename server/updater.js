@@ -15,12 +15,22 @@ const updateLog = logger.child('updater');
 const jobFile = path.join(config.dataDir, 'update-job.json');
 const jobLog = path.join(config.logsDir, 'update.log');
 
+function gitAuthEnv() {
+  if (!config.githubToken) return {};
+  const header = `Authorization: Basic ${Buffer.from(`x-access-token:${config.githubToken}`).toString('base64')}`;
+  return {
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader',
+    GIT_CONFIG_VALUE_0: header,
+  };
+}
+
 async function git(args, options = {}) {
   return execFileAsync('git', args, {
     cwd: config.root,
     timeout: options.timeout || 30_000,
     maxBuffer: 2 * 1024 * 1024,
-    env: process.env,
+    env: { ...process.env, ...gitAuthEnv() },
   });
 }
 

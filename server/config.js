@@ -73,6 +73,7 @@ export const config = {
   webauthnChallengeTtlMs: 1000 * 60 * 5,
   gitRemote: process.env.NIMBUS_GIT_REMOTE || 'origin',
   gitBranch: process.env.NIMBUS_GIT_BRANCH || 'main',
+  githubToken: process.env.NIMBUS_GITHUB_TOKEN || '',
   updateRestartCommand: process.env.NIMBUS_UPDATE_RESTART_CMD || '',
   updateCheckTtlMs: 1000 * 60 * 10,
   caddyVersion: process.env.NIMBUS_CADDY_VERSION || '2.10.2',

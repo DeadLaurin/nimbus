@@ -561,6 +561,7 @@ adminRouter.get('/settings', (req, res) => {
       gitRemote: config.gitRemote,
       gitBranch: config.gitBranch,
       restartCommandConfigured: Boolean(config.updateRestartCommand),
+      githubTokenConfigured: Boolean(config.githubToken),
     },
   });
 });

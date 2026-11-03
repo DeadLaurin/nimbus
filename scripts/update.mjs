@@ -31,13 +31,24 @@ function writeJob(patch) {
   return next;
 }
 
+function gitAuthEnv() {
+  const token = process.env.NIMBUS_GITHUB_TOKEN || '';
+  if (!token) return {};
+  const header = `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
+  return {
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader',
+    GIT_CONFIG_VALUE_0: header,
+  };
+}
+
 function run(command, args) {
   return new Promise((resolve, reject) => {
     log(`$ ${command} ${args.join(' ')}`);
     const child = spawn(command, args, {
       cwd: root,
       stdio: 'inherit',
-      env: { ...process.env, NODE_ENV: 'development' },
+      env: { ...process.env, ...gitAuthEnv(), NODE_ENV: 'development' },
     });
     child.on('error', reject);
     child.on('exit', (code) => {
