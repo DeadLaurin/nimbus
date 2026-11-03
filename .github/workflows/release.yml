@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run build
+      - name: Package source and build
+        run: |
+          tar -czf "nimbus-${GITHUB_REF_NAME}.tar.gz" \
+            dist server scripts assets docs deploy \
+            package.json package-lock.json Dockerfile compose.yaml install.sh \
+            README.md CHANGELOG.md SECURITY.md UI.md .env.example
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            "nimbus-${GITHUB_REF_NAME}.tar.gz" \
+            --title "Nimbus ${GITHUB_REF_NAME}" \
+            --generate-notes
+      - name: Publish container image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REPO=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          echo "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker build -t "ghcr.io/${REPO}:${GITHUB_REF_NAME}" -t "ghcr.io/${REPO}:latest" .
+          docker push "ghcr.io/${REPO}:${GITHUB_REF_NAME}"
+          docker push "ghcr.io/${REPO}:latest"

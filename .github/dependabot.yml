@@ -1,0 +1,29 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      frontend:
+        patterns:
+          - react*
+          - '@vitejs/*'
+          - vite
+          - tailwindcss
+          - lucide-react
+      backend:
+        patterns:
+          - express
+          - multer
+          - sharp
+          - tar
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
