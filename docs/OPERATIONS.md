@@ -146,6 +146,13 @@ invites, public uploads, public file links, and short links. The administrator
 can sign in normally to review the audit trail, logs, backups, and accounts, then
 disable lockdown the same way. The setting is persisted in SQLite.
 
+## Preview pages
+
+The admin setting **Use embedded file preview pages** is enabled by default. When
+disabled, `/p/:name` redirects to `/u/:name`, file cards and post-upload copy use
+the raw URL, and the file detail dialog continues to expose whichever links are
+available. Raw file access always remains at `/u/:name`.
+
 ## Docker
 
 The image is intentionally update-agnostic: rebuild from the source checkout with

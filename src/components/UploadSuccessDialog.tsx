@@ -28,7 +28,7 @@ export function UploadSuccessDialog({
           <Button
             size="sm"
             onClick={async () => {
-              await copyText(files.map((file) => file.url).join('\n'));
+              await copyText(files.map((file) => file.shareUrl || file.url).join('\n'));
             }}
           >
             <Copy className="size-3.5" aria-hidden="true" />
@@ -47,14 +47,14 @@ export function UploadSuccessDialog({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-semibold">{file.originalName}</p>
                 <p className="mt-0.5 text-[10px] text-muted-foreground">{formatBytes(file.size)} · {file.expiresAt ? `expires ${new Date(file.expiresAt).toLocaleDateString()}` : 'no expiry'}</p>
-                <p className="mt-1 break-all font-mono text-[10px] text-primary/90">{file.url}</p>
+                <p className="mt-1 break-all font-mono text-[10px] text-primary/90">{file.shareUrl || file.url}</p>
               </div>
             </div>
             <div className="mt-2 flex justify-end gap-2">
-              <a href={file.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-border/50 px-2 py-1 text-[10px] font-medium text-muted-foreground hover:text-foreground">
+              <a href={file.shareUrl || file.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-border/50 px-2 py-1 text-[10px] font-medium text-muted-foreground hover:text-foreground">
                 <ExternalLink className="size-3" aria-hidden="true" /> Open
               </a>
-              <CopyButton value={file.url} label="Copy link" />
+              <CopyButton value={file.shareUrl || file.url} label="Copy link" />
             </div>
           </div>
         ))}

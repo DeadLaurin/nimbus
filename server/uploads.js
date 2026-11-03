@@ -17,6 +17,7 @@ import {
   extensionOf,
   fileKind,
   filePathUrl,
+  formatBytes,
   friendlyName,
   inferMime,
   isTruthyHeader,
@@ -870,6 +871,67 @@ function serveStoredFile(req, res, next, { thumbnail = false } = {}) {
 }
 
 export const fileRouter = Router();
+
+fileRouter.get('/p/:name', (req, res) => {
+  const file = mapNameToFile(req.params.name);
+  if (!file) {
+    res.status(404).type('text/plain').send('File not found');
+    return;
+  }
+  if (expiredFile(file)) {
+    deleteFileRecord(file).catch(() => {});
+    res.status(410).type('text/plain').send('File expired');
+    return;
+  }
+  if (getSetting('lockdown') === '1' && req.user?.role !== 'admin') {
+    res.status(503).type('text/plain').send('Lockdown active');
+    return;
+  }
+  if (getSetting('preview_pages', '1') === '0') {
+    res.redirect(302, filePathUrl(file));
+    return;
+  }
+  if (file.protected && !hasUnlock(file, req)) {
+    res.redirect(302, filePathUrl(file));
+    return;
+  }
+  const rawPath = filePathUrl(file);
+  const serialized = serializeFile(req, file);
+  const name = escapeHtml(file.original_name || file.name);
+  const raw = escapeHtml(rawPath);
+  const thumb = serialized.thumbnailUrl ? escapeHtml(serialized.thumbnailUrl) : raw;
+  const kind = fileKind(file.mime, file.ext);
+  const media = kind === 'image'
+    ? `<img src="${raw}" alt="${name}">`
+    : kind === 'video'
+      ? `<video src="${raw}" controls playsinline></video>`
+      : kind === 'audio'
+        ? `<audio src="${raw}" controls></audio>`
+        : `<div class="document"><span>${escapeHtml((file.ext || 'FILE').toUpperCase())}</span><p>${name}</p></div>`;
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'");
+  res.type('html').send(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${name} · Nimbus</title>
+<meta property="og:title" content="${name}">
+<meta property="og:type" content="${kind === 'image' ? 'image' : 'website'}">
+<meta property="og:image" content="${thumb}">
+<meta name="theme-color" content="#101014">
+<style>
+:root{color-scheme:dark;--bg:#101014;--card:#17171c;--line:#2c2c34;--fg:#f3f4f7;--muted:#9a9aa5;--accent:#d7ff63}
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(900px 600px at 75% 0,rgba(215,255,99,.07),transparent 60%),var(--bg);color:var(--fg);font-family:ui-sans-serif,system-ui,-apple-system,sans-serif}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);background:rgba(16,16,20,.85);backdrop-filter:blur(14px);position:sticky;top:0;z-index:2}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:-.02em}.mark{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--accent);color:#11150b;font-weight:800}
+.actions{display:flex;gap:8px;flex-wrap:wrap}.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);padding:7px 10px;font-size:12px;text-decoration:none}.btn.primary{background:var(--accent);border-color:var(--accent);color:#11150b;font-weight:700}
+main{width:min(1100px,100%);margin:0 auto;padding:22px 16px 60px}figure{margin:0;border:1px solid var(--line);border-radius:18px;background:rgba(23,23,28,.72);overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.25)}
+img,video{display:block;width:100%;max-height:75dvh;object-fit:contain;background:#0b0b0e}audio{width:calc(100% - 32px);margin:32px 16px}
+.document{display:grid;place-items:center;min-height:320px;gap:10px;background:#0b0b0e;color:var(--muted);text-align:center;padding:24px}.document span{display:grid;place-items:center;width:82px;height:100px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--accent);font-weight:800;font-size:18px}.document p{max-width:90%;overflow-wrap:anywhere;color:var(--fg)}
+figcaption{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 16px;font-size:12px;color:var(--muted)}figcaption strong{color:var(--fg);font-weight:600;overflow-wrap:anywhere}
+@media(max-width:600px){.bar{padding:11px 12px}.brand span:last-child{display:none}main{padding:12px 10px 36px}.btn{padding:6px 8px;font-size:11px}}
+</style></head>
+<body><header class="bar"><div class="brand"><span class="mark">N</span><span>Nimbus</span></div><div class="actions"><a class="btn" href="${raw}">Raw file</a><a class="btn primary" href="${raw}" download>Download</a></div></header>
+<main><figure>${media}<figcaption><strong>${name}</strong><span>${escapeHtml(formatBytes(file.size))}${file.views ? ` · ${file.views} views` : ''}</span></figcaption></figure></main></body></html>`);
+});
 
 fileRouter.get('/u/:name', (req, res, next) => serveStoredFile(req, res, next));
 fileRouter.get('/t/:name', (req, res, next) => serveStoredFile(req, res, next, { thumbnail: true }));

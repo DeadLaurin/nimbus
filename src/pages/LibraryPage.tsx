@@ -152,7 +152,7 @@ export function LibraryPage({
         </div>
         <div className="flex items-center gap-2">
           {!declutter ? (
-            <Button variant="outline" size="sm" onClick={() => onNavigate('api')}>
+            <Button variant="outline" size="sm" onClick={() => { window.location.hash = '#/settings?tab=api'; }}>
               <Terminal className="size-3.5" aria-hidden="true" />
               ShareX setup
             </Button>
@@ -318,7 +318,7 @@ export function LibraryPage({
                 aria-label="Search files"
               />
             </div>
-            <CopyServerButton onNavigate={onNavigate} />
+            <CopyServerButton />
             {declutter ? (
               <Button
                 type="button"
@@ -691,14 +691,14 @@ function MiniStat({
   );
 }
 
-function CopyServerButton({ onNavigate }: { onNavigate: (route: 'api') => void }) {
+function CopyServerButton() {
   return (
     <Button
       type="button"
       variant="outline"
       size="iconSm"
       className="hidden shrink-0 sm:inline-flex"
-      onClick={() => onNavigate('api')}
+      onClick={() => { window.location.hash = '#/settings?tab=api'; }}
       aria-label="Open API and ShareX setup"
       title="API and ShareX setup"
     >

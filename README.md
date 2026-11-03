@@ -27,6 +27,8 @@ instance is served.
   views, folder, and download name.
 - Upload-time image compression, original/random stored filenames, and an
   explicit metadata-strip toggle with privacy-safe defaults.
+- Raw and embedded preview links for every file, with an admin switch to always
+  serve raw files instead.
 - Automatic clipboard copy after upload, plus a mobile-friendly link dialog.
 
 ### Accounts and administration
@@ -345,7 +347,7 @@ Managed Caddy can be selected in the first-run wizard in both modes.
 ```bash
 npm run dev        # API + Vite with HMR
 npm run build      # production bundle
-npm test           # 24 API/security/operations tests
+npm test           # 25 API/security/operations tests
 npx tsc --noEmit   # frontend types
 ```
 

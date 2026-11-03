@@ -296,6 +296,7 @@ const SETTINGS_DEFAULTS = {
   public_file_limit: String(config.defaultFileLimit),
   lockdown: '0',
   invites_enabled: '1',
+  preview_pages: '1',
 };
 
 export function getSetting(key, fallback = undefined) {

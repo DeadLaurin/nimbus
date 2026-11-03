@@ -3,6 +3,24 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.3] - 2026-11-03
+
+### Added
+
+- Embedded preview pages at `/p/:name` with responsive image/video/audio/document
+  presentation, Open Graph metadata, raw-file access, and download controls.
+- Upload responses now expose `rawUrl`, `previewUrl`, and `shareUrl`. File details
+  offer separate copy actions for the raw and preview links.
+- Admin setting **Use embedded file preview pages**. Turning it off makes share
+  links and the preview route serve the raw file directly.
+
+### Changed
+
+- Post-upload clipboard copy, file cards, and short-link creation use the preview
+  share URL when embedded previews are enabled, with raw access still available.
+- Profile navigation now routes API/ShareX actions to the API tab in profile
+  settings instead of a standalone navigation item.
+
 ## [0.3.2] - 2026-11-03
 
 ### Added

@@ -739,3 +739,53 @@ test('eight-character passwords are accepted', async () => {
   });
   assert.equal(removed.response.status, 200);
 });
+
+
+test('original filenames and preview links work, and preview pages can be disabled', async () => {
+  const form = new FormData();
+  form.append('file', new Blob([png], { type: 'image/png' }), 'named-upload.png');
+  const uploaded = await json('/api/upload', {
+    method: 'POST',
+    headers: {
+      cookie: adminCookie,
+      'x-zipline-format': 'name',
+      'x-nimbus-strip-metadata': 'false',
+    },
+    body: form,
+  });
+  assert.equal(uploaded.response.status, 200);
+  const file = uploaded.body.files[0];
+  assert.match(file.name, /^named-upload/);
+  assert.ok(file.previewUrl);
+  assert.equal(file.rawUrl, file.url);
+  assert.equal(file.shareUrl, file.previewUrl);
+  const preview = await api(new URL(file.previewUrl).pathname);
+  assert.equal(preview.status, 200);
+  assert.match(preview.headers.get('content-type') || '', /text\/html/);
+  assert.match(await preview.text(), /<img src="\/u\//);
+
+  const disabled = await json('/api/admin/settings', {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ preview_pages: false }),
+  });
+  assert.equal(disabled.response.status, 200);
+  const bootstrap = await json('/api/bootstrap');
+  assert.equal(bootstrap.body.previewPages, false);
+  const disabledPreview = await api(new URL(file.previewUrl).pathname, { redirect: 'manual' });
+  assert.equal(disabledPreview.status, 302);
+  assert.match(disabledPreview.headers.get('location') || '', /^\/u\//);
+  const listed = await json(`/api/files/${file.id}`, { headers: { cookie: adminCookie } });
+  assert.equal(listed.body.file.previewUrl, null);
+  assert.equal(listed.body.file.shareUrl, listed.body.file.url);
+
+  await json('/api/admin/settings', {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ preview_pages: true }),
+  });
+  await api(`/api/files/${file.id}`, {
+    method: 'DELETE',
+    headers: { cookie: adminCookie },
+  });
+});

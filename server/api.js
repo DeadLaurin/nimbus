@@ -82,6 +82,7 @@ apiRouter.get('/bootstrap', (req, res) => {
     },
     lockdown: settings.lockdown === '1',
     invitesEnabled: settings.invites_enabled !== '0',
+    previewPages: settings.preview_pages !== '0',
     maxUploadBytes: config.maxUploadBytes,
     storageQuotaBytes: config.storageQuotaBytes,
     chunkSize: config.chunkSize,

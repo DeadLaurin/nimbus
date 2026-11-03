@@ -148,7 +148,7 @@ export function HomePage({
         {(user
           ? [
               { icon: FolderOpen, title: 'Library', body: 'Browse every upload in gallery or list view.', action: () => onNavigate('library') },
-              { icon: Link2, title: 'API & ShareX', body: 'Copy the API endpoint or grab the ShareX config.', action: () => onNavigate('api') },
+              { icon: Link2, title: 'API & ShareX', body: 'Copy the API endpoint or grab the ShareX config.', action: () => { window.location.hash = '#/settings?tab=api'; } },
               { icon: Settings2, title: 'Account', body: 'Defaults, security, folders and personal usage.', action: () => onNavigate('settings') },
             ]
           : [

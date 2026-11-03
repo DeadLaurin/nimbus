@@ -601,6 +601,7 @@ adminRouter.patch('/settings', (req, res) => {
     assignBool('public_uploads');
     assignBool('lockdown');
     assignBool('invites_enabled');
+    assignBool('preview_pages');
     assignNumber('public_quota_bytes', 0);
     assignNumber('public_max_upload_bytes', 0);
     assignNumber('public_file_limit', 0);

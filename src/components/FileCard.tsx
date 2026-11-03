@@ -128,12 +128,12 @@ export function FileCard({
 
         <div className="absolute right-2 top-2 z-10 flex translate-y-[-4px] items-center gap-1 rounded-lg border border-white/10 bg-black/45 p-0.5 opacity-0 backdrop-blur-md transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
           <CopyButton
-            value={file.url}
+            value={file.shareUrl || file.url}
             label="Copy URL"
             className="text-white/80 hover:bg-white/10 hover:text-white"
           />
           <a
-            href={file.url}
+            href={file.shareUrl || file.url}
             target="_blank"
             rel="noreferrer"
             className="grid size-8 place-items-center rounded-md text-white/80 transition-colors hover:bg-white/10 hover:text-white focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
@@ -183,7 +183,7 @@ export function FileCard({
               ) : null}
             </p>
           </div>
-          <CopyButton value={file.url} label="Copy URL" />
+          <CopyButton value={file.shareUrl || file.url} label="Copy URL" />
         </div>
 
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/30 pt-2.5">
@@ -272,7 +272,7 @@ export function FileRow({
         {file.views}
       </span>
       <div className="flex items-center gap-0.5">
-        <CopyButton value={file.url} label="Copy URL" />
+        <CopyButton value={file.shareUrl || file.url} label="Copy URL" />
         <Button
           type="button"
           variant="ghost"

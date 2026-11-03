@@ -111,7 +111,7 @@ export function FileDetail({
     if (!file) return;
     setShortBusy(true);
     try {
-      const result = await api.post<{ link: ShortLink }>('/api/short-links', { url: file.url });
+      const result = await api.post<{ link: ShortLink }>('/api/short-links', { url: file.shareUrl || file.url });
       setShortLink(result.link);
       await copyText(result.link.shortUrl);
       setCopiedShort(true);
@@ -212,21 +212,30 @@ export function FileDetail({
 
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <a
-                  href={file.url}
+                  href={file.shareUrl || file.url}
                   target="_blank"
                   rel="noreferrer"
                   className={buttonStyles({ variant: 'outline', size: 'sm' })}
                 >
                   <ExternalLink className="size-3.5" aria-hidden="true" />
-                  Open file
+                  {file.previewUrl ? 'Open preview' : 'Open file'}
                 </a>
                 <CopyButton
-                  value={file.url}
-                  label="Copy link"
+                  value={file.rawUrl || file.url}
+                  label="Copy raw link"
                   variant="outline"
                   size="sm"
                   className="w-full"
                 />
+                {file.previewUrl ? (
+                  <CopyButton
+                    value={file.previewUrl}
+                    label="Copy preview link"
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                  />
+                ) : null}
                 <Button
                   type="button"
                   variant="outline"

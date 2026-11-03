@@ -232,11 +232,16 @@ Rules:
 | --- | --- | --- |
 | `GET` | `/api/files` | Members see own; admins see all |
 | `GET` | `/api/files/:id` | Owner or admin only |
+| `GET` | `/p/:name` | Embedded preview page (redirects raw when disabled) |
 | `PATCH` | `/api/files/:id` | Edit name, password, expiry, max views, folder |
 | `DELETE` | `/api/files/:id` | Owner or admin only |
 | `GET` | `/api/stats` | `?scope=all` accepted for admins |
 | `GET` | `/api/config` | Effective user limits and preferences |
 | `GET` | `/api/quota` | Current usage vs quota |
+
+File responses include `url`/`rawUrl` (`/u/:name`), `previewUrl` (`/p/:name`),
+and `shareUrl` (preview when enabled, otherwise raw). The admin setting
+`preview_pages` can disable embedded pages globally.
 
 `GET /api/files` query: `q`, `kind` (`image|video|audio|file`), `folder`,
 `owner` (`all|me|<userId>`, admins only), `sort`
@@ -260,6 +265,10 @@ Content-Type: application/json
 Send `"password": ""` to remove password protection, `"expiresAt": null` to
 remove expiry, or `"maxViews": 0` for unlimited. Upload IP and public-upload
 source are returned only to administrators.
+
+Upload headers also accept `x-zipline-format: name|random` for stored filename
+mode and `x-nimbus-strip-metadata: false` to preserve EXIF/GPS metadata. Metadata
+is stripped by default.
 
 ## Reports
 

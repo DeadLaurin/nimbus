@@ -100,7 +100,12 @@ export function SettingsPage({
   chunkSize: number;
 }) {
   const { notify } = useToast();
-  const [tab, setTab] = useState<SettingsTab>('account');
+  const [tab, setTab] = useState<SettingsTab>(() => {
+    const requested = new URLSearchParams(window.location.hash.split('?')[1] || '').get('tab');
+    return ['account', 'usage', 'reports', 'api', 'defaults', 'security', 'folders'].includes(String(requested))
+      ? (requested as SettingsTab)
+      : 'account';
+  });
   const [username, setUsername] = useState(user.username);
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileMessage, setProfileMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(
