@@ -92,9 +92,10 @@ export async function getUpdateStatus() {
     status.dirty = Boolean(porcelain.stdout.trim());
     status.remoteUrl = remoteUrl.stdout.trim() || null;
     if (job?.checkedAt) {
-      status.behind = job.behind;
-      status.ahead = job.ahead;
-      status.available = job.available;
+      const completed = job.status === 'success';
+      status.behind = completed ? 0 : job.behind;
+      status.ahead = completed ? 0 : job.ahead;
+      status.available = completed ? false : job.available;
       status.latest = job.latest;
       status.checkedAt = job.checkedAt;
     }
@@ -240,6 +241,9 @@ export async function reconcileUpdateJob() {
       ...job,
       status: 'success',
       step: 'complete',
+      behind: 0,
+      ahead: 0,
+      available: false,
       finishedAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       error: null,
