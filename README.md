@@ -288,17 +288,15 @@ Or:
 docker compose up -d --build
 ```
 
-To use the optional Watchtower auto-update profile:
+Docker updates are a rebuild of the source checkout:
 
 ```bash
-docker compose --profile auto-update up -d --build
+git pull
+docker compose up -d --build
 ```
 
-The release workflow publishes `ghcr.io/deadlaurin/nimbus`. Watchtower needs
-access to pull a private package, so run `docker login ghcr.io` once on the host.
-The in-app git updater is intentionally disabled inside containers; use image
-updates or Watchtower instead. For managed Caddy and in-app git updates, run
-Nimbus on the host with systemd.
+The in-app git updater is intentionally disabled inside containers. For managed
+Caddy and in-app git updates, run Nimbus on the host with systemd.
 
 ### Installer
 
@@ -306,7 +304,6 @@ From a checkout, the installer supports Docker (default) and systemd:
 
 ```bash
 sudo ./install.sh --mode docker --dir /opt/nimbus
-sudo ./install.sh --mode docker --auto-update
 sudo ./install.sh --mode systemd --url https://share.example.com
 ```
 
@@ -330,7 +327,7 @@ v4, TypeScript, Lucide, `@simplewebauthn`, `qrcode`, and `tar`.
 
 - `CHANGELOG.md` documents every release.
 - GitHub Actions verifies type checks, tests, production build, and Docker build.
-- Tagged releases (`v*`) attach a source/build archive and publish a GHCR image.
+- Tagged releases (`v*`) attach an installer/source/build archive.
 - Dependabot keeps npm, Actions, and Docker dependencies current.
 
 ## Security

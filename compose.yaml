@@ -1,9 +1,6 @@
 services:
   nimbus:
-    image: ghcr.io/deadlaurin/nimbus:latest
     build: .
-    labels:
-      com.centurylinklabs.watchtower.enable: "true"
     ports:
       - "3000:3000"
     environment:
@@ -26,18 +23,6 @@ services:
       interval: 30s
       timeout: 3s
       start_period: 10s
-
-  watchtower:
-    image: containrrr/watchtower:1.7.1
-    profiles: ["auto-update"]
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    environment:
-      WATCHTOWER_LABEL_ENABLE: "true"
-      WATCHTOWER_CLEANUP: "true"
-      WATCHTOWER_POLL_INTERVAL: "3600"
-      WATCHTOWER_ROLLING_RESTART: "true"
-    restart: unless-stopped
 
 volumes:
   nimbus-data:

@@ -134,17 +134,13 @@ another proxy. The container listens on port 3000 and stores all mutable data in
 `/app/data`.
 
 ```bash
-# normal
 docker compose up -d --build
-
-# automatic image updates via Watchtower
-docker login ghcr.io        # needed while the GHCR package is private
-docker compose --profile auto-update up -d --build
 ```
 
-Watchtower only manages containers labeled `com.centurylinklabs.watchtower.enable`,
-which is set on the Nimbus service. The in-app git updater is disabled in
-containers by design.
+Docker updates are a source rebuild: pull the checkout or release archive on the
+host, then rerun `docker compose up -d --build`. The in-app git updater is
+disabled in containers by design. Use systemd on the host if you want in-app
+updates and managed Caddy.
 
 ## Installer
 
@@ -152,7 +148,6 @@ containers by design.
 
 ```bash
 sudo ./install.sh --mode docker --dir /opt/nimbus
-sudo ./install.sh --mode docker --auto-update
 sudo ./install.sh --mode systemd --dir /opt/nimbus --url https://share.example.com
 ```
 

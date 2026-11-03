@@ -36,9 +36,9 @@ All notable changes to Nimbus are documented here. Versions follow
 - Structured logging with console, daily JSONL file, in-memory ring, and live SSE
   sinks; an admin log viewer with level/text filters, downloads, and redaction.
 - GitHub Actions CI (type-check, 17 API tests, production build, Docker build)
-  and tag-driven releases with source archives and GHCR images.
-- Docker Compose, systemd unit, Dependabot configuration, API reference, and
-  operations documentation.
+  and tag-driven releases with installer/source archives.
+- Docker Compose, an interactive Docker/systemd installer, systemd unit,
+  Dependabot configuration, API reference, and operations documentation.
 
 ### Changed
 

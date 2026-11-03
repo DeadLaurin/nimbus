@@ -18,7 +18,6 @@ Options:
   --dir PATH              Install directory (default: /opt/nimbus)
   --url URL               Public origin, e.g. https://share.example.com
   --no-start              Copy/build but do not start the service
-  --auto-update           Docker: include the Watchtower auto-update profile
   -h, --help              Show this help
 
 Docker mode requires Docker Engine + Compose v2.
@@ -43,10 +42,6 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-start)
       NO_START=1
-      shift
-      ;;
-    --auto-update)
-      AUTO_UPDATE=1
       shift
       ;;
     -h|--help)
@@ -135,21 +130,12 @@ install_docker() {
     echo "Built. Start later with: cd $INSTALL_DIR && docker compose up -d"
     return
   fi
-  if [[ "${AUTO_UPDATE:-0}" == "1" ]]; then
-    docker compose --profile auto-update up -d --build
-  else
-    docker compose up -d --build
-  fi
+  docker compose up -d --build
   echo
   echo "Nimbus is running at http://localhost:3000 (or your configured URL)."
   echo "Complete first-run setup in the browser."
-  if [[ "${AUTO_UPDATE:-0}" == "1" ]]; then
-    echo "Watchtower is watching the nimbus container for new GHCR image releases."
-    echo "For a private GHCR package, log in first: docker login ghcr.io"
-  else
-    echo "Docker updates: docker compose pull && docker compose up -d"
-    echo "Optional automatic updates: docker compose --profile auto-update up -d"
-  fi
+  echo "Docker updates: pull the source, then run:"
+  echo "  cd $INSTALL_DIR && docker compose up -d --build"
 }
 
 install_systemd() {
