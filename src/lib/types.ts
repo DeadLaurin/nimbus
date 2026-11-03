@@ -29,6 +29,7 @@ export interface Bootstrap {
   name: string;
   version: string;
   setupRequired: boolean;
+  container: boolean;
   siteUrl: string;
   publicUploads: boolean;
   maxUploadBytes: number;

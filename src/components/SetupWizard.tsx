@@ -316,8 +316,9 @@ export function SetupWizard({
                       onClick={() => setCaddyMode('managed')}
                       icon={Zap}
                       title="Managed Caddy"
-                      description="Nimbus downloads a verified Caddy binary and manages HTTPS for you."
+                      description={bootstrap?.container ? 'Unavailable in Docker. Use an external reverse proxy for containers.' : 'Nimbus downloads a verified Caddy binary and manages HTTPS for you.'}
                       badge="Self-contained"
+                      disabled={bootstrap?.container}
                     />
                   </div>
                 </div>
@@ -493,6 +494,7 @@ function ChoiceCard({
   title,
   description,
   badge,
+  disabled,
 }: {
   selected: boolean;
   onClick: () => void;
@@ -500,13 +502,16 @@ function ChoiceCard({
   title: string;
   description: string;
   badge?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
-      onClick={onClick}
+      onClick={() => { if (!disabled) onClick(); }}
+      disabled={disabled}
       className={cn(
         'relative rounded-xl border p-3 text-left transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+        disabled && 'cursor-not-allowed opacity-50',
         selected
           ? 'border-primary/40 bg-primary/[0.07]'
           : 'border-border/40 bg-input/20 hover:border-border/70 hover:bg-secondary/30',

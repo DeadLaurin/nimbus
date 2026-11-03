@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { Router } from 'express';
 import { config } from './config.js';
 import {
@@ -70,6 +71,7 @@ apiRouter.get('/bootstrap', (req, res) => {
     name: settings.site_name || 'Nimbus',
     version: config.version,
     setupRequired: setupRequired(),
+    container: fs.existsSync('/.dockerenv'),
     siteUrl: publicBaseUrl(req),
     publicUploads: config.publicUploads,
     maxUploadBytes: config.maxUploadBytes,

@@ -1359,11 +1359,11 @@ function ServerTab({
               </Field>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={configureCaddy} disabled={Boolean(busy) || !domain}>
+              <Button size="sm" onClick={configureCaddy} disabled={Boolean(busy) || !domain || Boolean(update?.container)}>
                 {busy === 'caddy' ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Play className="size-3.5" aria-hidden="true" />}
                 {caddy?.running ? 'Apply & reload' : 'Start Caddy'}
               </Button>
-              <Button size="sm" variant="outline" onClick={installCaddy} disabled={Boolean(busy)}>
+              <Button size="sm" variant="outline" onClick={installCaddy} disabled={Boolean(busy) || Boolean(update?.container)}>
                 {busy === 'install' ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Download className="size-3.5" aria-hidden="true" />}
                 Install binary
               </Button>
@@ -1378,6 +1378,11 @@ function ServerTab({
                 Logs
               </Button>
             </div>
+            {update?.container ? (
+              <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-2xs text-warning">
+                Managed Caddy is host-only. In Docker, terminate TLS with an external reverse proxy.
+              </p>
+            ) : null}
             <p className="text-2xs leading-relaxed text-muted-foreground">
               Caddy listens on ports 80/443, obtains HTTPS certificates automatically, and proxies
               to Nimbus on port {settings?.environment ? new URL(settings.environment.publicUrl || 'http://localhost').port || '3000' : '3000'}.
