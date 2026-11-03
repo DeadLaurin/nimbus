@@ -47,6 +47,7 @@ manifest.json
 nimbus.db
 uploads/
 thumbnails/
+avatars/
 ```
 
 The database snapshot is produced with SQLite `VACUUM INTO` and then stripped of

@@ -59,6 +59,7 @@ export async function createBackup({ label = 'manual' } = {}) {
     await fsp.mkdir(staging, { recursive: true });
     await fsp.mkdir(path.join(staging, 'uploads'), { recursive: true });
     await fsp.mkdir(path.join(staging, 'thumbnails'), { recursive: true });
+    await fsp.mkdir(path.join(staging, 'avatars'), { recursive: true });
 
     db.prepare('VACUUM INTO ?').run(snapshot);
 
@@ -73,6 +74,7 @@ export async function createBackup({ label = 'manual' } = {}) {
 
     await fsp.cp(config.uploadsDir, path.join(staging, 'uploads'), { recursive: true });
     await fsp.cp(config.thumbsDir, path.join(staging, 'thumbnails'), { recursive: true });
+    await fsp.cp(path.join(config.dataDir, 'avatars'), path.join(staging, 'avatars'), { recursive: true });
 
     const counts = db
       .prepare('SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM files')
@@ -86,7 +88,7 @@ export async function createBackup({ label = 'manual' } = {}) {
       files: Number(counts.files || 0),
       bytes: Number(counts.bytes || 0),
       users: Number(users.count || 0),
-      includes: ['nimbus.db', 'uploads/', 'thumbnails/'],
+      includes: ['nimbus.db', 'uploads/', 'thumbnails/', 'avatars/'],
       warning: 'Restore while Nimbus is stopped. Sessions are intentionally omitted.',
     };
     await fsp.writeFile(path.join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2));
@@ -98,7 +100,7 @@ export async function createBackup({ label = 'manual' } = {}) {
         portable: true,
         noMtime: false,
       },
-      ['manifest.json', 'nimbus.db', 'uploads', 'thumbnails'],
+      ['manifest.json', 'nimbus.db', 'uploads', 'thumbnails', 'avatars'],
     );
 
     setSetting('last_backup_at', nowIso());

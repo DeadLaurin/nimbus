@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { Router } from 'express';
 import { config } from './config.js';
 import {
@@ -405,6 +406,9 @@ adminRouter.delete('/users/:id', async (req, res, next) => {
           error: error.message,
         });
       }
+    }
+    if (user.avatar) {
+      fs.rmSync(path.join(config.dataDir, 'avatars', path.basename(user.avatar)), { force: true });
     }
     db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
     adminLog.info('user deleted', {

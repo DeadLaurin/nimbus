@@ -3,6 +3,20 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-11-03
+
+### Fixed
+
+- Profile pictures are now included in backup archives and removed when an
+  account is deleted.
+- Admin account lists show uploaded profile pictures.
+- Documentation now covers avatars, preview pages, compression, metadata controls,
+  eight-character passwords, and the complete 0.3.1–0.4.1 subversion sequence.
+
+### Changed
+
+- Version history records 0.4.1 as the final pre-1.0 maintenance release.
+
 ## [0.4.0] - 2026-11-03
 
 ### Changed

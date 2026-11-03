@@ -98,7 +98,7 @@ export function AdminPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '0.4.0'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '0.4.1'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner
@@ -684,8 +684,8 @@ function UsersTab({
             <div key={account.id} className="glass-card rounded-2xl p-3.5">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
                 <div className="flex min-w-0 flex-1 items-start gap-3">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-sm font-semibold">
-                    {account.username.slice(0, 1).toUpperCase()}
+                  <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-xl bg-secondary text-sm font-semibold">
+                    {account.avatarUrl ? <img src={account.avatarUrl} alt="" className="size-full object-cover" /> : account.username.slice(0, 1).toUpperCase()}
                   </span>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">

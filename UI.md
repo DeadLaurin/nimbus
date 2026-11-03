@@ -1,7 +1,8 @@
-# IMDber UI Handoff — Color, Type & Components
+# Nimbus UI reference — color, type & components
 
-This document is a practical style guide for rebuilding the same visual language
-in another project. It is based on IMDber 2.0.0.
+This is the design reference used for Nimbus, derived from the IMDber 2.0.0
+visual language. Nimbus implements the same dark glass, amber accent, compact
+typography, and responsive behavior with its own React/Vite component set.
 
 ## Stack
 

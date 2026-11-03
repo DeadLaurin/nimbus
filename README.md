@@ -207,6 +207,7 @@ manifest.json
 nimbus.db
 uploads/
 thumbnails/
+avatars/
 ```
 
 Snapshots use SQLite `VACUUM INTO`, then strip login sessions and challenge rows.
@@ -372,7 +373,7 @@ v4, TypeScript, Lucide, `@simplewebauthn`, `qrcode`, and `tar`.
 
 ## Versioning and history
 
-- `CHANGELOG.md` documents every release, including the 0.3.1–0.4.0 feature
+- `CHANGELOG.md` documents every release, including the 0.3.1–0.4.1 feature
   subversions.
 - [docs/VERSIONS.md](docs/VERSIONS.md) records the subversion sequence and 1.0
   preparation.

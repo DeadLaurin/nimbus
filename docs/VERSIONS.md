@@ -10,6 +10,7 @@ small, independently reviewable subversions on `main`.
 | 0.3.2 | Client image compression, original/random filenames, optional metadata stripping | `feat(upload): add compression, filename, and metadata controls` |
 | 0.3.3 | Raw and embedded preview links, preview-page admin switch | `feat(preview): add raw and embedded preview links` |
 | 0.4.0 | Documentation, branch cleanup, release preparation for 1.0 | `chore: prepare 0.4.0 for 1.0` |
+| 0.4.1 | Avatar backups/cleanup, admin avatars, final documentation pass | `fix: complete avatar lifecycle and pre-1.0 docs` |
 
 ## 1.0 preparation
 
