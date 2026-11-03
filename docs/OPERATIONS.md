@@ -150,6 +150,7 @@ sudo ./install.sh --mode docker --dir /opt/nimbus
 sudo ./install.sh --mode systemd --dir /opt/nimbus --url https://share.example.com
 ```
 
-The systemd installer creates the `nimbus` service user, copies the checkout,
-runs `npm ci` and the production build, installs the unit, and starts it. The
-Docker installer copies the build context and runs Compose.
+The systemd installer creates the `nimbus` service user, copies the checkout
+(including `.git` for web updates), runs `npm ci` and the production build,
+installs the unit, and starts it. The Docker installer copies the build context
+and runs Compose.

@@ -82,7 +82,7 @@ copy_tree() {
   else
     echo "Copying source to $INSTALL_DIR"
     tar -C "$SOURCE_DIR" \
-      --exclude=.git \
+      "${git_exclude[@]}" \
       --exclude=node_modules \
       --exclude=data \
       --exclude=dist \

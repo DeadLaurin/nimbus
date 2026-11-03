@@ -308,8 +308,10 @@ sudo ./install.sh --mode systemd --url https://share.example.com
 ```
 
 Docker mode requires Docker Engine + Compose v2. Systemd mode requires Node.js
-22.13+ and installs a `nimbus` system user and `nimbus.service`. Managed Caddy
-can be selected in the first-run wizard in both modes.
+22.13+ and installs a `nimbus` system user and `nimbus.service`. The systemd
+installer preserves the `.git` directory so the in-app updater can pull from a
+git remote; release-archive installs without `.git` keep web updates disabled.
+Managed Caddy can be selected in the first-run wizard in both modes.
 
 ## Development
 
