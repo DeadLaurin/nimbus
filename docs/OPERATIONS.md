@@ -1,0 +1,160 @@
+# Nimbus operations
+
+## First run
+
+Nimbus intentionally starts empty. There is no demo, seed user, or sample data.
+
+1. Start Nimbus.
+2. Open the web UI.
+3. Create the owner account.
+4. Choose **Existing proxy** or **Managed Caddy**.
+5. Set the canonical site URL. Passkeys and returned links depend on it.
+
+Managed Caddy downloads a checksum-verified Caddy binary into
+`data/caddy/caddy`, writes `data/caddy/Caddyfile`, and supervises the process.
+It needs ports 80 and 443 plus DNS that points at the host. On systemd, the
+provided unit grants `CAP_NET_BIND_SERVICE` so a non-root service can bind those
+ports.
+
+## Accounts and limits
+
+The admin console supports:
+
+- Roles: administrator or member.
+- Status: active, locked, or disabled.
+- Lock reasons, password resets, forced password changes, and security resets.
+- Storage quota, max upload size, and file-count limit.
+- Maximum number of accounts (site setting).
+- Per-user default upload settings: expiry, max views, folder.
+
+Limits are enforced by the API before files are accepted and again before
+chunked uploads are assembled. Quota values of `0` mean unlimited. A max upload
+value of `0` falls back to the server hard limit.
+
+## Reports
+
+Any signed-in member can report a file by URL or ID, a short link, or an
+arbitrary URL. Duplicate open reports for the same target are rejected. Admins
+can mark reports open, reviewing, resolved, or dismissed, add a note visible to
+the reporter, and delete a reported file or short link.
+
+## Backups
+
+Admin → Backups can create a compressed snapshot containing:
+
+```
+manifest.json
+nimbus.db
+uploads/
+thumbnails/
+```
+
+The database snapshot is produced with SQLite `VACUUM INTO` and then stripped of
+sessions and pending challenge rows. API tokens are already hashed.
+
+Backups are stored in `data/backups`. Automatic backups are enabled by default,
+run at the configured interval, and retain the configured number of snapshots.
+
+### Restore
+
+Restore is manual by design:
+
+```bash
+sudo systemctl stop nimbus
+cd /opt/nimbus
+cp -a data data.before-restore
+rm -rf data
+mkdir data
+tar -xzf /path/to/nimbus-....tar.gz -C data
+# Keep instance secrets and the runtime directory structure.
+cp data.before-restore/.nimbus-secret data/.nimbus-secret
+mkdir -p data/backups data/logs data/caddy data/partials data/tmp
+sudo systemctl start nimbus
+```
+
+The instance secret is not included in backups. If it is lost, existing unlock
+cookies and some encrypted state become invalid; sessions are already omitted.
+
+## Updates
+
+The update feature is intended for git checkouts, not containers. Enable it in
+Admin → Site settings, then use Admin → Server.
+
+Requirements:
+
+- Nimbus runs from a git checkout.
+- The working tree is clean.
+- The service user can `git fetch`, run `npm ci`, and write `dist/`.
+- Git has credentials for the private repository.
+- A process manager restarts Nimbus after exit.
+
+Recommended `NIMBUS_UPDATE_RESTART_CMD`:
+
+```bash
+NIMBUS_UPDATE_RESTART_CMD="sudo systemctl restart nimbus"
+```
+
+Without it, the updater sends SIGTERM to the old process, waits for it to exit,
+and starts a detached replacement. A supervisor may start the replacement first;
+the updater detects a healthy server and does not double-start it.
+
+An automatic mode checks every six hours and installs when the tree is clean and
+the branch is behind. A backup is created before every update. In containers the
+API refuses web updates; rebuild the image instead.
+
+### systemd
+
+```bash
+sudo useradd --system --home /opt/nimbus --shell /usr/sbin/nologin nimbus
+sudo chown -R nimbus:nimbus /opt/nimbus
+sudo cp deploy/nimbus.service /etc/systemd/system/nimbus.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now nimbus
+```
+
+`/opt/nimbus/.env` is optional; it is loaded automatically by
+`scripts/start.mjs`.
+
+## Logs
+
+Nimbus writes structured JSONL to `data/logs/nimbus-YYYY-MM-DD.log` and mirrors
+entries to the console and a 1,500-entry memory ring. Admin → Logs can filter,
+pause, download, and stream entries over SSE.
+
+Caddy output is in `data/logs/caddy.log` and Caddy access logs are
+`data/logs/caddy-access.log`.
+
+## Docker
+
+The image is intentionally update-agnostic: use `docker compose pull && docker
+compose up -d`, or the optional Watchtower profile. Managed Caddy is best run on
+a host with its own systemd service; when Nimbus is in Docker, terminate TLS in
+another proxy. The container listens on port 3000 and stores all mutable data in
+`/app/data`.
+
+```bash
+# normal
+docker compose up -d --build
+
+# automatic image updates via Watchtower
+docker login ghcr.io        # needed while the GHCR package is private
+docker compose --profile auto-update up -d --build
+```
+
+Watchtower only manages containers labeled `com.centurylinklabs.watchtower.enable`,
+which is set on the Nimbus service. The in-app git updater is disabled in
+containers by design.
+
+## Installer
+
+`install.sh` supports both deployment styles:
+
+```bash
+sudo ./install.sh --mode docker --dir /opt/nimbus
+sudo ./install.sh --mode docker --auto-update
+sudo ./install.sh --mode systemd --dir /opt/nimbus --url https://share.example.com
+```
+
+The systemd installer creates the `nimbus` service user, copies the checkout,
+runs `npm ci` and the production build, installs the unit, and starts it. The
+Docker installer copies the build context and runs Compose.

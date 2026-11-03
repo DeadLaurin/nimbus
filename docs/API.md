@@ -1,0 +1,389 @@
+# Nimbus API
+
+Nimbus exposes a ShareX-friendly HTTP API modelled on Zipline's upload surface,
+plus authenticated account, reporting, and administration endpoints.
+
+Base URL in development: `http://localhost:3000`. Production uses your configured
+site origin.
+
+## Setup
+
+The first run exposes only setup and health endpoints until an owner exists.
+
+```http
+GET /api/setup/status
+GET /api/bootstrap
+```
+
+Create the owner:
+
+```http
+POST /api/setup
+Content-Type: application/json
+
+{
+  "username": "owner",
+  "password": "at-least-10-characters",
+  "displayName": "Owner",
+  "email": "owner@example.com",
+  "siteName": "Nimbus",
+  "siteUrl": "https://share.example.com",
+  "caddyMode": "none"
+}
+```
+
+`caddyMode` is `none`, `external`, or `managed`. For `managed`, also send
+`caddyDomain` and optional `caddyEmail`. A successful request creates the admin,
+sets the session cookie, and returns the owner. Setup can only run when there are
+zero users.
+
+## Authentication
+
+Send either:
+
+1. `Authorization: nmb_...` with a token from **API & clients**, or
+2. the `nimbus_session` cookie from login.
+
+```http
+POST /api/auth/login
+Content-Type: application/json
+
+{"username":"owner","password":"..."}
+```
+
+If TOTP is enabled, the response is:
+
+```json
+{"requires2fa":true,"challengeId":"...","username":"owner","expiresInSeconds":300}
+```
+
+Complete it:
+
+```http
+POST /api/auth/2fa/verify
+Content-Type: application/json
+
+{"challengeId":"...","code":"123456"}
+```
+
+Or use a one-time recovery code:
+
+```json
+{"challengeId":"...","recoveryCode":"ABCD-EF01-2345-6789"}
+```
+
+Other session endpoints:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/auth/me` | Current user + preferences |
+| `POST` | `/api/auth/logout` | Delete session |
+| `POST` | `/api/auth/password` | Change password, requires current password |
+| `GET` | `/api/auth/security` | 2FA/passkey status |
+| `POST` | `/api/auth/2fa/setup` | Generate secret and QR data URL |
+| `POST` | `/api/auth/2fa/enable` | Confirm code, return recovery codes |
+| `POST` | `/api/auth/2fa/disable` | Password + current code |
+| `GET` | `/api/auth/passkeys` | List passkeys |
+| `POST` | `/api/auth/passkeys/options` | Registration options (session required) |
+| `POST` | `/api/auth/passkeys/verify` | Verify registration response |
+| `DELETE` | `/api/auth/passkeys/:id` | Remove a passkey |
+| `POST` | `/api/auth/passkeys/authenticate/options` | Username-less login options |
+| `POST` | `/api/auth/passkeys/authenticate/verify` | WebAuthn assertion, creates session |
+
+Locked or disabled accounts cannot authenticate with sessions or API tokens.
+
+## Uploads
+
+```http
+POST /api/upload
+Authorization: nmb_...
+Content-Type: multipart/form-data
+
+file: <binary>
+```
+
+Up to 20 repeated `file` fields are accepted. Limits are checked against the
+authenticated account: storage quota, maximum upload size, and file count.
+
+### Upload headers
+
+| Header | Value |
+| --- | --- |
+| `x-zipline-deletes-at` | `1h`, `7d`, `30m`, or `date=2026-12-01T00:00:00Z` |
+| `x-zipline-max-views` | Integer, `0` unlimited |
+| `x-zipline-password` | Password gate for the file |
+| `x-zipline-folder` | Owned folder ID |
+| `x-zipline-format` | `random`, `date`, `uuid`, `name`, `gfycat` |
+| `x-zipline-filename` | Explicit output filename |
+| `x-zipline-file-extension` | Override extension |
+| `x-zipline-original-name` | Preserve original download name |
+| `x-zipline-domain` | Override returned origin |
+| `x-zipline-extensionless` | Return an extensionless URL |
+| `x-zipline-no-json` | Newline-separated URLs |
+
+### Response
+
+```json
+{
+  "files": [
+    {
+      "id": "h4akyzUCzUbb_A",
+      "name": "ecc7cfbb7e66.png",
+      "originalName": "screenshot.png",
+      "ext": "png",
+      "mime": "image/png",
+      "type": "image/png",
+      "size": 45895,
+      "width": 1200,
+      "height": 760,
+      "kind": "image",
+      "url": "https://nimbus.example/u/ecc7cfbb7e66.png",
+      "path": "/u/ecc7cfbb7e66.png",
+      "thumbnailUrl": "https://nimbus.example/t/ecc7cfbb7e66.png",
+      "createdAt": "2026-11-03T16:40:48.668Z",
+      "expiresAt": null,
+      "maxViews": 0,
+      "views": 0,
+      "protected": false,
+      "removedGps": false,
+      "ownerId": "usr_...",
+      "ownerName": "owner",
+      "folderId": null,
+      "folderName": null
+    }
+  ],
+  "urls": ["https://nimbus.example/u/ecc7cfbb7e66.png"],
+  "expiresAt": null,
+  "deletesAt": null,
+  "removed_gps": false,
+  "partialSuccess": false
+}
+```
+
+ShareX uses `{json:files[0].url}` and `{json:files[0].thumbnailUrl}`.
+
+With `x-zipline-no-json: true`, the body is one URL per line.
+
+### Limits
+
+- Storage quota is returned as `quotaBytes`; `0` means unlimited.
+- Max upload `0` means the server hard ceiling.
+- File limit `0` means unlimited.
+- Exceeding any limit returns `413` with a readable error.
+
+## Chunked uploads
+
+Send chunks sequentially, waiting for each response. Each request has one
+multipart field named `file`.
+
+First chunk:
+
+```http
+POST /api/upload/partial
+Authorization: nmb_...
+Content-Range: bytes 0-4194303/10485760
+x-zipline-p-content-length: 10485760
+x-zipline-p-content-type: video/mp4
+x-zipline-p-filename: clip.mp4
+x-zipline-p-lastchunk: false
+```
+
+Non-final response:
+
+```json
+{
+  "files": [],
+  "partialSuccess": true,
+  "partialToken": "pc_...",
+  "received": 4194304,
+  "total": 10485760
+}
+```
+
+Next chunk:
+
+```http
+POST /api/upload/partial
+Authorization: nmb_...
+Content-Range: bytes 4194304-10485759/10485760
+x-zipline-p-content-length: 10485760
+x-zipline-p-content-type: video/mp4
+x-zipline-p-filename: clip.mp4
+x-zipline-p-lastchunk: true
+x-zipline-p-token: pc_...
+```
+
+Rules:
+
+- Use the latest token from every non-final response. Tokens are single-use.
+- First chunk starts at `0`; each next chunk starts at the previous `received`.
+- Chunk body must match `end - start + 1`.
+- Total must stay constant and within the account upload limit.
+- Sessions expire after 30 minutes and do not survive restart.
+- Parallel chunks receive `409`; expired/reused tokens receive `410`.
+- `GET /api/user/files/incomplete` lists active sessions.
+
+## Files
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/files` | Members see own; admins see all |
+| `GET` | `/api/files/:id` | Owner or admin only |
+| `DELETE` | `/api/files/:id` | Owner or admin only |
+| `GET` | `/api/stats` | `?scope=all` accepted for admins |
+| `GET` | `/api/config` | Effective user limits and preferences |
+| `GET` | `/api/quota` | Current usage vs quota |
+
+`GET /api/files` query: `q`, `kind` (`image|video|audio|file`), `folder`,
+`owner` (`all|me|<userId>`, admins only), `sort`
+(`newest|oldest|largest|views|name`), `page`, `limit` (max 60).
+
+## Reports
+
+```http
+POST /api/reports
+Content-Type: application/json
+
+{
+  "url": "https://nimbus.example/u/abc.png",
+  "reason": "privacy",
+  "details": "Why this should be reviewed"
+}
+```
+
+Reasons: `abuse`, `copyright`, `malware`, `privacy`, `spam`, `other`.
+
+You can pass `fileId` or `shortCode` instead of `url`. Duplicate open reports for
+the same target return `409`. `GET /api/reports` returns your own reports with
+status and the admin's resolution note.
+
+## Short links
+
+```http
+POST /api/shorten
+Authorization: nmb_...
+Content-Type: application/json
+
+{"url":"https://example.com/a/long/path"}
+```
+
+Returns `{link:{...},url,shortUrl,code}`. `GET /s/:code` redirects and increments
+views. `GET /api/short-links` returns own links for members and all links for
+admins.
+
+## Administration
+
+All `/api/admin/*` routes require an administrator session or token.
+
+### Users
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/admin/overview` | Totals, recent accounts, recent files |
+| `GET` | `/api/admin/users` | List/search/filter by role/status |
+| `POST` | `/api/admin/users` | Create account |
+| `GET` | `/api/admin/users/:id` | Account + recent files |
+| `PATCH` | `/api/admin/users/:id` | Role, status, limits, forced password change |
+| `POST` | `/api/admin/users/:id/password` | Reset password, returns generated password if omitted |
+| `POST` | `/api/admin/users/:id/security/reset` | Disable 2FA, remove passkeys, revoke sessions |
+| `DELETE` | `/api/admin/users/:id` | Delete account; body `{"confirmUsername":"alice"}` |
+
+The last active administrator cannot be demoted, locked, disabled, or deleted.
+Admins cannot lock/delete themselves.
+
+Create example:
+
+```json
+{
+  "username":"alice",
+  "email":"alice@example.com",
+  "password":"optional-min-10",
+  "role":"user",
+  "quotaBytes":1073741824,
+  "maxUploadBytes":104857600,
+  "fileLimit":500
+}
+```
+
+### Reports
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/admin/reports?status=open` | Review queue |
+| `PATCH` | `/api/admin/reports/:id` | `{status,resolutionNote}` |
+| `POST` | `/api/admin/reports/:id/delete-target` | Delete reported file/link |
+
+### Site settings
+
+`GET /api/admin/settings` and `PATCH /api/admin/settings` manage site name, site
+URL, max users, default account limits, backups, and update toggles. Secrets are
+not returned.
+
+### Backups
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/admin/backups` | List + settings |
+| `POST` | `/api/admin/backups` | Create snapshot |
+| `GET` | `/api/admin/backups/:name/download` | Download tarball |
+| `DELETE` | `/api/admin/backups/:name` | Delete snapshot |
+| `POST` | `/api/admin/backups/prune` | Apply retention now |
+
+Snapshots contain `manifest.json`, `nimbus.db`, `uploads/`, and `thumbnails/`.
+Sessions and pending auth challenges are removed.
+
+### Managed Caddy
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/admin/caddy` | Binary/process/config status |
+| `POST` | `/api/admin/caddy/install` | Download and verify binary |
+| `POST` | `/api/admin/caddy/configure` | `{domain,email,enabled}` |
+| `POST` | `/api/admin/caddy/start` | Start/reload managed Caddy |
+| `POST` | `/api/admin/caddy/stop` | Stop and disable |
+| `GET` | `/api/admin/caddy/logs?lines=200` | Process log tail |
+
+Downloads are pinned to `NIMBUS_CADDY_VERSION` and checked against the release
+SHA-512 checksums file.
+
+### Updates
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/admin/update` | Current commit/branch/job |
+| `POST` | `/api/admin/update/check` | `git fetch` and compare |
+| `POST` | `/api/admin/update/apply` | Backup, pull, install, build, restart |
+| `GET` | `/api/admin/update/job` | Job state and recent build log |
+
+Web updates require a clean git checkout, an enabled setting, and non-container
+deployment. `NIMBUS_UPDATE_RESTART_CMD` is recommended.
+
+### Logs
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/admin/logs` | Recent in-memory entries (`level`, `q`, `limit`) |
+| `GET` | `/api/admin/logs/stream` | SSE live tail |
+| `GET` | `/api/admin/logs/download?date=YYYY-MM-DD` | Download JSONL |
+| `DELETE` | `/api/admin/logs/memory` | Clear only the memory ring |
+
+## File delivery
+
+- `GET /u/:name` — original file; counts a view, enforces expiry/password/max views.
+- `GET /t/:name` — WebP image thumbnail.
+- `POST /u/:name/unlock` — password form for protected files.
+- Owners and administrators bypass the password gate while signed in.
+- Expired or exhausted files return `410`.
+- Safe media types are served inline; other types download as attachments.
+
+## Errors
+
+JSON errors use:
+
+```json
+{"error":"readable message"}
+```
+
+Common statuses: `400` invalid input, `401` auth, `403` admin required, `404` not
+found, `409` conflict/duplicate, `410` expired token/file, `413` quota/limit,
+`423` locked account, `429` rate limited.

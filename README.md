@@ -1,5 +1,352 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<img src="assets/icon.svg" width="64" height="64" alt="Nimbus">
 
 # Nimbus
 
-Created in [T3 Code](https://t3.codes).
+A self-hosted screenshot and file-sharing server with a ShareX-compatible API,
+sequential chunked uploads, multi-user accounts, reports, passkeys, TOTP 2FA,
+managed Caddy, backups, structured logs, and git-backed updates.
+
+Nimbus starts empty by design: **no demo, no seed user, no sample files**. The
+first visit is a setup wizard where you create the owner and choose how the
+instance is served.
+
+## Features
+
+### Uploading and sharing
+
+- Drag-and-drop, clipboard paste, and a fast upload dialog.
+- Images, video, audio, PDFs, archives, and arbitrary files.
+- Image thumbnails and EXIF metadata stripping.
+- Expiry, max views, password-protected links, folders, and short links.
+- ShareX / Zipline-compatible `POST /api/upload`, upload headers, `.sxcu`
+  generation, and plain-text (`x-zipline-no-json`) responses.
+- Sequential `POST /api/upload/partial` chunking with single-use rotating
+  continuation tokens and UI progress.
+- Per-user upload defaults so every upload does not need to be reconfigured.
+
+### Accounts and administration
+
+- First-run owner setup with no built-in credentials.
+- Administrator and member roles.
+- Account status: active, locked, or disabled, with lock reasons.
+- Maximum account count, storage quotas, max upload size, and file-count limits.
+- Administrator password resets, forced password changes, and full security-factor
+  resets.
+- **One-way file visibility**: administrators can see and manage every account's
+  files; members only see their own.
+- An owner filter in the admin library and a per-user "view files" action.
+- Reports for files, short links, or arbitrary URLs, with an admin review queue,
+  resolution notes, and target deletion.
+
+### Security
+
+- Scrypt password hashing.
+- HTTP-only session cookies, API tokens stored as SHA-256 hashes.
+- TOTP two-factor authentication with QR setup and one-time recovery codes.
+- Passkey (WebAuthn) registration and passwordless sign-in for all accounts.
+- Session invalidation on lock, password reset, or security reset.
+- Login rate limiting and redacted logs.
+
+### Operations
+
+- **Declutter mode** per account: a minimal library with advanced controls tucked
+  into menus.
+- **Backups**: manual or scheduled snapshots of the database, uploads, and
+  thumbnails, with retention and download.
+- **Managed Caddy**: checksum-verified Caddy download, generated Caddyfile,
+  process supervision, HTTPS certificates, status, and logs.
+- **Git-backed updates** from the admin console: check, download, rebuild, back
+  up first, and restart. Optional automatic updates.
+- **Clean logs**: console, daily JSONL, in-memory ring, and live SSE sinks with a
+  filterable admin log viewer.
+- **Docker image**, Docker Compose, and a systemd unit.
+- **GitHub Actions**: CI runs type-check, tests, build, and Docker build; tag
+  releases publish source archives and GHCR images.
+- Code-split admin UI, paginated queries, indexed SQLite, and optimistic-free
+  mutations that refresh from the server without destroying filters or drafts.
+
+## Quick start
+
+Requirements: **Node.js 22.13+**.
+
+```bash
+npm install
+cp .env.example .env
+npm run dev
+```
+
+Open <http://localhost:5173>, complete setup, and create the owner account.
+The API runs on port 3000 and Vite proxies it.
+
+Production:
+
+```bash
+npm run build
+npm start
+# http://localhost:3000
+```
+
+No administrator or demo data is created automatically. The setup wizard creates
+the owner, stores the site name and canonical URL, and optionally installs
+managed Caddy.
+
+## Choosing how to serve Nimbus
+
+### Existing reverse proxy
+
+Run Nimbus on port 3000, terminate TLS at Caddy/nginx/Traefik, and set
+`PUBLIC_URL` (or the site URL in setup) to the public HTTPS origin.
+
+### Managed Caddy
+
+Select **Managed Caddy** in setup, enter a domain and optional ACME email, and
+Nimbus will:
+
+1. Download the pinned Caddy release for this platform.
+2. Verify its SHA-512 checksum.
+3. Write `data/caddy/Caddyfile`.
+4. Start Caddy with automatic HTTPS and reverse-proxy it to Nimbus.
+5. Keep process state and logs under `data/`.
+
+Ports 80 and 443 must be available and DNS must point at the server. The provided
+systemd unit grants the unprivileged service `CAP_NET_BIND_SERVICE`. From
+Admin → Server you can install, start, reload, stop, inspect the binary, and read
+the Caddy log.
+
+Docker deployments should use an external proxy; the managed updater and Caddy
+are host-oriented features.
+
+## Accounts and limits
+
+In **Admin → Users** an administrator can:
+
+- Create accounts with an initial password or generated password.
+- Promote/demote administrators (the last active admin is protected).
+- Lock, disable, unlock, or delete accounts.
+- Set a different storage quota, max upload size, and file count per account.
+- Reset passwords and disable all 2FA factors/passkeys.
+- Use the per-user file button to filter the library by that owner.
+
+Quotas use `0` for unlimited. A max upload of `0` falls back to the server hard
+limit. Limits are enforced for both normal uploads and chunked assemblies.
+
+## Defaults and declutter mode
+
+Every account has upload defaults under **Settings → Defaults**:
+
+- Expiry after upload.
+- Maximum views.
+- Default folder.
+
+The same page has a **Declutter mode** switch. When enabled:
+
+- The header only shows Library; other sections stay available in the account
+  menu.
+- The large upload panel is replaced by a compact drop strip.
+- Statistics, quick-action pills, advanced filters, and footer detail are hidden.
+- Filters remain available behind a single icon.
+
+Preferences are stored server-side and survive reloads and devices.
+
+## Two-factor authentication and passkeys
+
+### TOTP
+
+Settings → Security → **Set up** shows a QR code and secret. Confirm a six-digit
+code to enable it. Eight one-time recovery codes are shown exactly once. Login
+then asks for a code after the password.
+
+### Passkeys
+
+Settings → Security → **Add passkey** registers a platform or security-key
+credential. The login screen shows **Sign in with a passkey** whenever the
+instance has registered passkeys. Passkeys require HTTPS or localhost and use the
+configured site origin.
+
+Administrators can reset another account's 2FA and passkeys from the user list.
+An account can always use a recovery code if the authenticator is unavailable.
+
+## Reports
+
+Members use **Reports** to paste a file or short-link URL, choose a reason, and
+add details. Reports appear in **Admin → Reports** with:
+
+- Reporter, target, reason, and details.
+- Status: open, reviewing, resolved, or dismissed.
+- A resolution note visible to the reporter.
+- A one-click **Delete target** action for files or short links.
+
+Duplicate open reports for the same target are rejected.
+
+## Backups
+
+**Admin → Backups** creates a tarball containing:
+
+```text
+manifest.json
+nimbus.db
+uploads/
+thumbnails/
+```
+
+Snapshots use SQLite `VACUUM INTO`, then strip login sessions and challenge rows.
+Automatic backups are configurable (enabled, interval, retention), and existing
+backups can be downloaded or deleted. Restore is intentionally performed while
+Nimbus is stopped; see [operations](docs/OPERATIONS.md).
+
+## Updates
+
+Updates are available from **Admin → Server** for git checkouts.
+
+- Enable web updates in site settings.
+- **Check now** runs `git fetch` and reports how far behind the branch is.
+- **Update & restart** creates a pre-update backup, pulls with `--ff-only`,
+  installs dependencies, rebuilds the frontend, and restarts the server.
+- A dirty working tree, missing git checkout, or container deployment blocks the
+  operation.
+- Automatic mode checks every six hours when enabled.
+
+For a process supervisor, set:
+
+```bash
+NIMBUS_UPDATE_RESTART_CMD="sudo systemctl restart nimbus"
+```
+
+Without a restart command, the updater stops the old process and starts a
+detached replacement itself. See [operations](docs/OPERATIONS.md) for systemd.
+
+## Logs
+
+- Console output with timestamp, level, scope, and JSON metadata.
+- Daily JSONL files in `data/logs/nimbus-YYYY-MM-DD.log`.
+- A 1,500-entry memory ring.
+- Live SSE stream.
+- Admin viewer with level/text filtering, pause/resume, today's download, and an
+  in-memory clear.
+- Secrets, tokens, cookies, credentials, and recovery codes are redacted before
+  they reach any sink.
+
+Caddy output and access logs are kept separately under `data/logs/`.
+
+## API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/upload` | Multipart upload (ShareX compatible) |
+| `POST` | `/api/upload/partial` | Chunked upload |
+| `GET` | `/api/user/files/incomplete` | In-progress chunked uploads |
+| `POST` | `/api/shorten` | Short link creation |
+| `GET` | `/api/files` | Library, with admin owner filtering |
+| `GET` | `/api/stats` | Storage and seven-day history |
+| `POST` | `/api/reports` | Report a file/link/URL |
+| `GET` | `/api/admin/*` | Users, reports, backups, logs, Caddy, updates |
+| `GET` | `/api/health` | Health and setup state |
+
+All uploads accept API tokens with `Authorization: nmb_...` (bearer optional).
+See [docs/API.md](docs/API.md) for headers, chunking, response shapes, auth, and
+admin endpoints.
+
+## Configuration
+
+Copy `.env.example` to `.env`:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `3000` | Web/API port |
+| `PUBLIC_URL` | inferred | Canonical origin; can also be set in setup |
+| `DATA_DIR` | `./data` | SQLite, uploads, backups, logs, Caddy |
+| `NIMBUS_MAX_UPLOAD_BYTES` | 100 MiB | Server hard upload ceiling |
+| `NIMBUS_STORAGE_QUOTA_BYTES` | 10 GiB | Default per-account quota |
+| `NIMBUS_DEFAULT_FILE_LIMIT` | `500` | Default per-account file count |
+| `NIMBUS_MAX_USERS` | `100` | Default account ceiling |
+| `NIMBUS_PUBLIC_UPLOADS` | `false` | Allow anonymous uploads |
+| `NIMBUS_SECURE_COOKIES` | `false` | Secure cookies behind HTTPS |
+| `NIMBUS_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
+| `NIMBUS_CADDY_VERSION` | `2.10.2` | Managed Caddy release |
+| `NIMBUS_GIT_REMOTE` | `origin` | Update remote |
+| `NIMBUS_GIT_BRANCH` | `main` | Update branch |
+| `NIMBUS_UPDATE_RESTART_CMD` | empty | Supervisor restart command |
+| `NIMBUS_SECRET` | generated | Instance secret persisted in `data/` |
+
+Site-level defaults (max users, default quota/upload/file limits, backups, update
+toggles) are stored in SQLite and managed from the admin console.
+
+## Docker
+
+```bash
+docker build -t nimbus .
+docker run -d --name nimbus \
+  -p 3000:3000 \
+  -v nimbus-data:/app/data \
+  nimbus
+```
+
+Or:
+
+```bash
+docker compose up -d --build
+```
+
+To use the optional Watchtower auto-update profile:
+
+```bash
+docker compose --profile auto-update up -d --build
+```
+
+The release workflow publishes `ghcr.io/deadlaurin/nimbus`. Watchtower needs
+access to pull a private package, so run `docker login ghcr.io` once on the host.
+The in-app git updater is intentionally disabled inside containers; use image
+updates or Watchtower instead. For managed Caddy and in-app git updates, run
+Nimbus on the host with systemd.
+
+### Installer
+
+From a checkout, the installer supports Docker (default) and systemd:
+
+```bash
+sudo ./install.sh --mode docker --dir /opt/nimbus
+sudo ./install.sh --mode docker --auto-update
+sudo ./install.sh --mode systemd --url https://share.example.com
+```
+
+Docker mode requires Docker Engine + Compose v2. Systemd mode requires Node.js
+22.13+ and installs a `nimbus` system user and `nimbus.service`. Managed Caddy
+can be selected in the first-run wizard in both modes.
+
+## Development
+
+```bash
+npm run dev        # API + Vite with HMR
+npm run build      # production bundle
+npm test           # 17 API/security/operations tests
+npx tsc --noEmit   # frontend types
+```
+
+Stack: Express 5, Node's built-in `node:sqlite`, React 19, Vite 7, Tailwind CSS
+v4, TypeScript, Lucide, `@simplewebauthn`, `qrcode`, and `tar`.
+
+## Versioning and history
+
+- `CHANGELOG.md` documents every release.
+- GitHub Actions verifies type checks, tests, production build, and Docker build.
+- Tagged releases (`v*`) attach a source/build archive and publish a GHCR image.
+- Dependabot keeps npm, Actions, and Docker dependencies current.
+
+## Security
+
+Before exposing Nimbus:
+
+1. Complete setup and use a strong owner password.
+2. Serve over HTTPS and set `NIMBUS_SECURE_COOKIES=true` if TLS is terminated
+   outside Nimbus.
+3. Leave `NIMBUS_PUBLIC_UPLOADS=false` unless intended.
+4. Set a strong `NIMBUS_UPDATE_RESTART_CMD` or use the systemd unit before enabling
+   web updates.
+5. Back up `data/` and keep it outside public web roots.
+6. Review administrators, quotas, and reports periodically.
+
+See [SECURITY.md](SECURITY.md) and [operations](docs/OPERATIONS.md).
+
+## License
+
+No license has been selected for this prototype.
