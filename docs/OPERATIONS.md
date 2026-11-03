@@ -127,11 +127,10 @@ Caddy output is in `data/logs/caddy.log` and Caddy access logs are
 
 ## Docker
 
-The image is intentionally update-agnostic: use `docker compose pull && docker
-compose up -d`, or the optional Watchtower profile. Managed Caddy is best run on
-a host with its own systemd service; when Nimbus is in Docker, terminate TLS in
-another proxy. The container listens on port 3000 and stores all mutable data in
-`/app/data`.
+The image is intentionally update-agnostic: rebuild from the source checkout with
+`docker compose up -d --build`. Managed Caddy is best run on a host with its own
+systemd service; when Nimbus is in Docker, terminate TLS in another proxy. The
+container listens on port 3000 and stores all mutable data in `/app/data`.
 
 ```bash
 docker compose up -d --build

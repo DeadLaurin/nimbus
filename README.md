@@ -60,8 +60,8 @@ instance is served.
 - **Clean logs**: console, daily JSONL, in-memory ring, and live SSE sinks with a
   filterable admin log viewer.
 - **Docker image**, Docker Compose, and a systemd unit.
-- **GitHub Actions**: CI runs type-check, tests, build, and Docker build; tag
-  releases publish source archives and GHCR images.
+- **GitHub Actions**: CI runs type-check, tests, production build, and Docker build;
+  tag releases attach installer/source archives.
 - Code-split admin UI, paginated queries, indexed SQLite, and optimistic-free
   mutations that refresh from the server without destroying filters or drafts.
 
