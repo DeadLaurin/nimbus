@@ -42,13 +42,13 @@ function gitAuthEnv() {
   };
 }
 
-function run(command, args) {
+function run(command, args, extraEnv = {}) {
   return new Promise((resolve, reject) => {
     log(`$ ${command} ${args.join(' ')}`);
     const child = spawn(command, args, {
       cwd: root,
       stdio: 'inherit',
-      env: { ...process.env, ...gitAuthEnv(), NODE_ENV: 'development' },
+      env: { ...process.env, ...gitAuthEnv(), ...extraEnv },
     });
     child.on('error', reject);
     child.on('exit', (code) => {
@@ -153,9 +153,15 @@ async function main() {
   writeJob({ step: 'applying', updatedAt: new Date().toISOString() });
   await run('git', ['merge', '--ff-only', `${remote}/${branch}`]);
   writeJob({ step: 'installing', updatedAt: new Date().toISOString() });
-  await run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--no-audit', '--no-fund']);
+  await run(
+    process.platform === 'win32' ? 'npm.cmd' : 'npm',
+    ['ci', '--include=dev', '--no-audit', '--no-fund'],
+    { NODE_ENV: 'development' },
+  );
   writeJob({ step: 'building', updatedAt: new Date().toISOString() });
-  await run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build']);
+  await run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build'], {
+    NODE_ENV: 'production',
+  });
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   writeJob({ toVersion: pkg.version, step: 'restarting', updatedAt: new Date().toISOString() });
   await restart();
