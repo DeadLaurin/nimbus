@@ -1025,18 +1025,6 @@ export function SettingsPage({
         </section>
       ) : null}
 
-      <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-success/20 bg-success/[0.06] px-4 py-3">
-        <Check className="mt-0.5 size-3.5 shrink-0 text-success" aria-hidden="true" />
-        <div>
-          <p className="text-xs font-medium text-foreground">Everything lives in your data directory</p>
-          <p className="mt-0.5 text-2xs leading-relaxed text-muted-foreground">
-            SQLite metadata and uploaded files stay on this machine. Back up the{' '}
-            <code className="font-mono text-foreground/80">data/</code> folder to keep your library
-            safe. Environment values control global hard limits.
-          </p>
-        </div>
-      </div>
-
       <Modal
         open={Boolean(setup)}
         onClose={() => setSetup(null)}

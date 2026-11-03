@@ -3,6 +3,13 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-11-03
+
+### Removed
+
+- Removed the persistent “Everything lives in your data directory” banner from
+  profile settings to reduce visual clutter.
+
 ## [1.0.0] - 2026-11-03
 
 ### Added
