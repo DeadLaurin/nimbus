@@ -1,0 +1,8 @@
+node_modules
+dist
+data
+.run
+.env
+.git
+.npm-cache
+*.log

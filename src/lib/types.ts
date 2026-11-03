@@ -1,0 +1,303 @@
+export interface UserPreferences {
+  declutter: boolean;
+  default_expiry: string;
+  default_max_views: number;
+  default_folder_id: string;
+  default_private: boolean;
+}
+
+export interface User {
+  id: string;
+  username: string;
+  displayName: string | null;
+  email: string | null;
+  role: 'admin' | 'user';
+  status: 'active' | 'locked' | 'disabled';
+  createdAt: string;
+  updatedAt: string;
+  lastLoginAt: string | null;
+  mustChangePassword: boolean;
+  twoFactorEnabled: boolean;
+  quotaBytes: number;
+  maxUploadBytes: number;
+  fileLimit: number;
+  lockedReason: string | null;
+  preferences: UserPreferences;
+}
+
+export interface Bootstrap {
+  name: string;
+  version: string;
+  setupRequired: boolean;
+  siteUrl: string;
+  publicUploads: boolean;
+  maxUploadBytes: number;
+  storageQuotaBytes: number;
+  chunkSize: number;
+  passkeysAvailable: boolean;
+  auth: { session: boolean; apiTokens: boolean; passkeys: boolean; totp: boolean };
+}
+
+export interface SetupStatus {
+  setupRequired: boolean;
+  version: string;
+  siteName: string;
+  siteUrl: string;
+  caddy: { mode: string; enabled: boolean; domain: string };
+}
+
+export interface StatsPoint {
+  day: string;
+  label: string;
+  count: number;
+  bytes: number;
+}
+
+export interface Stats {
+  files: number;
+  bytes: number;
+  views: number;
+  expiring: number;
+  today: { files: number; bytes: number };
+  quotaBytes: number;
+  quotaPercent: number;
+  scope: 'all' | 'mine';
+  series: StatsPoint[];
+}
+
+export type FileKind = 'image' | 'video' | 'audio' | 'document' | 'file';
+
+export interface FileItem {
+  id: string;
+  name: string;
+  originalName: string;
+  ext: string;
+  mime: string;
+  type?: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  kind: FileKind;
+  url: string;
+  path: string;
+  thumbnailUrl: string | null;
+  createdAt: string;
+  expiresAt: string | null;
+  maxViews: number;
+  views: number;
+  protected: boolean;
+  removedGps: boolean;
+  ownerId: string | null;
+  ownerName: string | null;
+  folderId: string | null;
+  folderName: string | null;
+}
+
+export interface Folder {
+  id: string;
+  name: string;
+  color: string;
+  files: number;
+  bytes: number;
+  createdAt: string;
+}
+
+export interface ApiToken {
+  id: string;
+  name: string;
+  prefix: string;
+  secret?: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface ShortLink {
+  id: string;
+  code: string;
+  url: string;
+  shortUrl: string;
+  clicks: number;
+  createdAt: string;
+  ownerId?: string | null;
+  ownerName?: string | null;
+}
+
+export interface FilesResult {
+  files: FileItem[];
+  total: number;
+  page: number;
+  pages: number;
+  hasMore: boolean;
+  scope?: string;
+}
+
+export interface UploadOptions {
+  deletesAt?: string;
+  maxViews?: number;
+  password?: string;
+  folderId?: string | null;
+}
+
+export interface UploadResult {
+  files: FileItem[];
+  urls: string[];
+  expiresAt: string | null;
+  partialSuccess: boolean;
+}
+
+export interface AdminUser extends User {
+  files: number;
+  storageBytes: number;
+  usagePercent: number;
+  passkeyCount: number;
+}
+
+export interface AdminOverview {
+  users: { total: number; active: number; locked: number; admins: number };
+  files: { total: number; bytes: number; views: number };
+  reports: { open: number };
+  recentUsers: AdminUser[];
+  recentFiles: FileItem[];
+  version: string;
+  caddy: { enabled: boolean; domain: string };
+}
+
+export interface AdminReport {
+  id: string;
+  reporter: { id: string; username: string };
+  file: { id: string; name: string; originalName: string; mime: string; size: number; ownerId: string } | null;
+  shortLink: { id: string; code: string; url: string } | null;
+  targetUrl: string | null;
+  reason: string;
+  details: string | null;
+  status: 'open' | 'reviewing' | 'resolved' | 'dismissed';
+  resolutionNote: string | null;
+  reviewedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserReport {
+  id: string;
+  target: { type: 'file' | 'link' | 'url'; name?: string; code?: string; url?: string; id?: string };
+  reason: string;
+  details: string | null;
+  status: 'open' | 'reviewing' | 'resolved' | 'dismissed';
+  resolutionNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PasskeyInfo {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface SecurityStatus {
+  twoFactorEnabled: boolean;
+  recoveryCodesRemaining: number;
+  passkeys: PasskeyInfo[];
+}
+
+export interface TwoFactorSetup {
+  secret: string;
+  otpauth: string;
+  qrDataUrl: string;
+}
+
+export interface BackupInfo {
+  name: string;
+  size: number;
+  createdAt: string;
+}
+
+export interface BackupSettings {
+  enabled: boolean;
+  intervalHours: number;
+  retention: number;
+  lastBackupAt: string | null;
+}
+
+export interface CaddyStatus {
+  mode: string;
+  enabled: boolean;
+  domain: string;
+  email: string;
+  binaryPresent: boolean;
+  binaryPath: string;
+  version: string | null;
+  running: boolean;
+  pid: number | null;
+  configPath: string;
+  configPresent: boolean;
+  logPath: string;
+  platform: string;
+  arch: string;
+}
+
+export interface UpdateJob {
+  id: string;
+  status: 'queued' | 'running' | 'restarting' | 'success' | 'failed' | 'idle';
+  step: string;
+  startedAt: string;
+  finishedAt: string | null;
+  fromVersion: string;
+  toVersion: string | null;
+  behind: number;
+  ahead: number;
+  latest: string;
+  checkedAt: string;
+  logFile: string;
+  backup: string;
+  error: string | null;
+}
+
+export interface UpdateStatus {
+  supported: boolean;
+  enabled: boolean;
+  autoUpdate: boolean;
+  branch: string;
+  remote: string;
+  version: string;
+  commit: string | null;
+  branchName: string | null;
+  dirty: boolean;
+  behind: number | null;
+  ahead: number | null;
+  available: boolean | null;
+  latest: string | null;
+  checkedAt: string | null;
+  job: UpdateJob | null;
+  restartMode: string;
+  supervisedRestart: boolean;
+  container: boolean;
+  error?: string;
+  remoteUrl?: string | null;
+}
+
+export interface AdminSettings {
+  settings: Record<string, string>;
+  version: string;
+  environment: {
+    publicUrl: string;
+    dataDir: string;
+    maxUploadBytes: number;
+    storageQuotaBytes: number;
+    publicUploads: boolean;
+    secureCookies: boolean;
+    gitRemote: string;
+    gitBranch: string;
+    restartCommandConfigured: boolean;
+  };
+}
+
+export type ToastTone = 'success' | 'error' | 'info';
+
+export interface Toast {
+  id: number;
+  title: string;
+  description?: string;
+  tone: ToastTone;
+}

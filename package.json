@@ -1,0 +1,43 @@
+{
+  "name": "nimbus",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "A self-hosted screenshot and file sharing server with a ShareX-compatible API.",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:server": "node --watch scripts/start.mjs",
+    "dev:web": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "start": "node scripts/start.mjs",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.2.8",
+    "@fontsource-variable/geist-mono": "^5.2.8",
+    "@simplewebauthn/browser": "^14.0.0",
+    "@simplewebauthn/server": "^14.0.3",
+    "clsx": "^2.1.1",
+    "express": "^5.1.0",
+    "lucide-react": "^0.468.0",
+    "multer": "^2.0.2",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "sharp": "^0.34.3",
+    "tailwind-merge": "^3.3.1",
+    "tar": "^7.5.22"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.12",
+    "@types/react": "^19.1.10",
+    "@types/react-dom": "^19.1.7",
+    "@vitejs/plugin-react": "^5.0.0",
+    "tailwindcss": "^4.1.12",
+    "typescript": "^5.9.2",
+    "vite": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

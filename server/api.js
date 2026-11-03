@@ -1,0 +1,653 @@
+import { Router } from 'express';
+import { config } from './config.js';
+import {
+  db,
+  getSetting,
+  getSettings,
+  getUserPreferences,
+  getUserUsage,
+  nowIso,
+  publicUser,
+  setupRequired,
+} from './db.js';
+import { requireAuth, requireUploadAuth } from './auth.js';
+import { deleteFileRecord } from './uploads.js';
+import { isTruthyHeader, parseInteger, serializeFile, shortLinkUrl } from './utils.js';
+import { publicBaseUrl } from './site.js';
+import { randomId, randomToken, sha256, shortCode } from './security.js';
+import { logger } from './logger.js';
+
+export const apiRouter = Router();
+const apiLog = logger.child('api');
+
+function dayKey(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function cleanUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (!['http:', 'https:'].includes(url.protocol)) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function effectiveQuota(user) {
+  return Math.max(0, Number(user.quota_bytes || 0));
+}
+
+function effectiveMaxUpload(user) {
+  return Number(user.max_upload_bytes || 0) || config.maxUploadBytes;
+}
+
+function isAdmin(req) {
+  return req.user?.role === 'admin';
+}
+
+function fileCountFor(req, scopeAll = false) {
+  const values = [nowIso()];
+  let where = 'expires_at IS NULL OR expires_at > ?';
+  if (!scopeAll) {
+    where += ' AND user_id = ?';
+    values.push(req.user.id);
+  }
+  return db
+    .prepare(
+      `SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS bytes, COALESCE(SUM(views), 0) AS views
+       FROM files WHERE ${where}`,
+    )
+    .get(...values);
+}
+
+apiRouter.get('/bootstrap', (req, res) => {
+  const settings = getSettings();
+  const passkeys = Number(db.prepare('SELECT COUNT(*) AS count FROM passkeys').get().count || 0);
+  res.json({
+    name: settings.site_name || 'Nimbus',
+    version: config.version,
+    setupRequired: setupRequired(),
+    siteUrl: publicBaseUrl(req),
+    publicUploads: config.publicUploads,
+    maxUploadBytes: config.maxUploadBytes,
+    storageQuotaBytes: config.storageQuotaBytes,
+    chunkSize: config.chunkSize,
+    passkeysAvailable: passkeys > 0,
+    auth: { session: true, apiTokens: true, passkeys: true, totp: true },
+  });
+});
+
+apiRouter.get('/health', (_req, res) => {
+  res.json({ ok: true, version: config.version, setupRequired: setupRequired() });
+});
+
+apiRouter.get('/version', (_req, res) => {
+  res.json({ version: config.version });
+});
+
+apiRouter.get('/config', requireAuth, (req, res) => {
+  const settings = getSettings();
+  res.json({
+    version: config.version,
+    siteName: settings.site_name,
+    siteUrl: publicBaseUrl(req),
+    maxUploadBytes: effectiveMaxUpload(req.user),
+    storageQuotaBytes: effectiveQuota(req.user),
+    fileLimit: Number(req.user.file_limit || 0),
+    chunkSize: config.chunkSize,
+    publicUploads: config.publicUploads,
+    setupRequired: setupRequired(),
+    publicUrl: publicBaseUrl(req),
+    authType: req.authType,
+    user: publicUser(req.user),
+    preferences: getUserPreferences(req.user.id),
+  });
+});
+
+apiRouter.get('/stats', requireAuth, (req, res) => {
+  const all = isAdmin(req) && String(req.query.scope || 'all') !== 'mine';
+  const totals = fileCountFor(req, all);
+  const now = nowIso();
+  const values = [now];
+  let where = 'expires_at IS NULL OR expires_at > ?';
+  if (!all) {
+    where += ' AND user_id = ?';
+    values.push(req.user.id);
+  }
+  const expiring = db
+    .prepare(
+      `SELECT COUNT(*) AS count FROM files
+       WHERE (${where}) AND expires_at IS NOT NULL AND expires_at <= ?`,
+    )
+    .get(...values, new Date(Date.now() + 7 * 86_400_000).toISOString());
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const todayRow = db
+    .prepare(
+      `SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS bytes FROM files
+       WHERE (${where}) AND created_at >= ?`,
+    )
+    .get(...values, today.toISOString());
+
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() - 6);
+  start.setUTCHours(0, 0, 0, 0);
+  const seriesRows = db
+    .prepare(
+      `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS count, COALESCE(SUM(size), 0) AS bytes
+       FROM files WHERE (${where}) AND created_at >= ? GROUP BY day ORDER BY day ASC`,
+    )
+    .all(...values, start.toISOString());
+  const byDay = new Map(seriesRows.map((row) => [row.day, row]));
+  const series = [];
+  for (let index = 0; index < 7; index += 1) {
+    const date = new Date(start.getTime() + index * 86_400_000);
+    const key = dayKey(date);
+    const row = byDay.get(key);
+    series.push({
+      day: key,
+      label: date.toLocaleDateString('en-US', { weekday: 'short' }),
+      count: Number(row?.count || 0),
+      bytes: Number(row?.bytes || 0),
+    });
+  }
+
+  let quotaBytes = effectiveQuota(req.user);
+  if (all) {
+    const quotaSummary = db
+      .prepare(
+        `SELECT COUNT(*) AS users,
+          SUM(CASE WHEN quota_bytes = 0 THEN 1 ELSE 0 END) AS unlimited,
+          SUM(CASE WHEN quota_bytes > 0 THEN quota_bytes ELSE 0 END) AS total
+         FROM users WHERE status = 'active'`,
+      )
+      .get();
+    quotaBytes = Number(quotaSummary.unlimited || 0) > 0 ? 0 : Number(quotaSummary.total || 0);
+  }
+  const totalBytes = Number(totals.bytes || 0);
+  res.json({
+    files: Number(totals.count || 0),
+    bytes: totalBytes,
+    views: Number(totals.views || 0),
+    expiring: Number(expiring.count || 0),
+    today: {
+      files: Number(todayRow.count || 0),
+      bytes: Number(todayRow.bytes || 0),
+    },
+    quotaBytes,
+    quotaPercent: quotaBytes > 0 ? Math.min(100, (totalBytes / quotaBytes) * 100) : 0,
+    scope: all ? 'all' : 'mine',
+    series,
+  });
+});
+
+function resolveOwner(req) {
+  if (!isAdmin(req)) return null;
+  const owner = String(req.query.owner || '').trim();
+  if (!owner || owner === 'all') return null;
+  if (owner === 'me') return req.user.id;
+  const byId = db.prepare('SELECT id FROM users WHERE id = ?').get(owner);
+  if (byId) return byId.id;
+  const byName = db.prepare('SELECT id FROM users WHERE lower(username) = lower(?)').get(owner);
+  return byName?.id || null;
+}
+
+function filesQuery(req) {
+  const q = String(req.query.q || '').trim();
+  const kind = String(req.query.kind || 'all');
+  const folder = String(req.query.folder || '');
+  const sort = String(req.query.sort || 'newest');
+  const page = Math.max(1, parseInteger(req.query.page, 1));
+  const limit = Math.min(60, Math.max(1, parseInteger(req.query.limit, 24)));
+  const clauses = ['(f.expires_at IS NULL OR f.expires_at > ?)'];
+  const values = [nowIso()];
+  const ownerId = resolveOwner(req);
+  if (!isAdmin(req)) {
+    clauses.push('f.user_id = ?');
+    values.push(req.user.id);
+  } else if (ownerId) {
+    clauses.push('f.user_id = ?');
+    values.push(ownerId);
+  }
+
+  if (q) {
+    clauses.push('(f.name LIKE ? OR f.original_name LIKE ? OR u.username LIKE ?)');
+    const search = `%${q}%`;
+    values.push(search, search, search);
+  }
+  if (['image', 'video', 'audio'].includes(kind)) {
+    clauses.push('f.mime LIKE ?');
+    values.push(`${kind}/%`);
+  } else if (kind === 'file') {
+    clauses.push("(f.mime NOT LIKE 'image/%' AND f.mime NOT LIKE 'video/%' AND f.mime NOT LIKE 'audio/%')");
+  }
+  if (folder === 'unfiled') {
+    clauses.push('f.folder_id IS NULL');
+  } else if (folder) {
+    clauses.push('f.folder_id = ?');
+    values.push(folder);
+  }
+
+  const order =
+    {
+      oldest: 'f.created_at ASC',
+      largest: 'f.size DESC',
+      views: 'f.views DESC',
+      name: 'f.name ASC',
+      newest: 'f.created_at DESC',
+    }[sort] || 'f.created_at DESC';
+
+  const where = clauses.join(' AND ');
+  const total = Number(
+    db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM files f JOIN users u ON u.id = f.user_id WHERE ${where}`,
+      )
+      .get(...values).count || 0,
+  );
+  const rows = db
+    .prepare(
+      `SELECT f.*, fo.name AS folder_name, u.username AS owner_name
+       FROM files f
+       JOIN users u ON u.id = f.user_id
+       LEFT JOIN folders fo ON fo.id = f.folder_id
+       WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
+    )
+    .all(...values, limit, (page - 1) * limit);
+
+  return {
+    files: rows.map((row) => serializeFile(req, row)),
+    total,
+    page,
+    pages: Math.max(1, Math.ceil(total / limit)),
+    hasMore: page * limit < total,
+    scope: isAdmin(req) ? (ownerId ? 'owner' : 'all') : 'mine',
+  };
+}
+
+apiRouter.get('/files', requireAuth, (req, res) => {
+  res.json(filesQuery(req));
+});
+
+apiRouter.get('/user/files', requireAuth, (req, res) => {
+  res.json(filesQuery(req));
+});
+
+function canAccessFile(req, file) {
+  return isAdmin(req) || file.user_id === req.user.id;
+}
+
+apiRouter.get('/files/:id', requireAuth, (req, res) => {
+  const row = db
+    .prepare(
+      `SELECT f.*, fo.name AS folder_name, u.username AS owner_name FROM files f
+       JOIN users u ON u.id = f.user_id
+       LEFT JOIN folders fo ON fo.id = f.folder_id
+       WHERE f.id = ?`,
+    )
+    .get(req.params.id);
+  if (!row || !canAccessFile(req, row)) {
+    res.status(404).json({ error: 'file not found' });
+    return;
+  }
+  res.json({ file: serializeFile(req, row) });
+});
+
+apiRouter.delete('/files/:id', requireAuth, async (req, res, next) => {
+  try {
+    const row = db.prepare('SELECT * FROM files WHERE id = ?').get(req.params.id);
+    if (!row || !canAccessFile(req, row)) {
+      res.status(404).json({ error: 'file not found' });
+      return;
+    }
+    await deleteFileRecord(row);
+    apiLog.info('file deleted', {
+      actorId: req.user.id,
+      ownerId: row.user_id,
+      fileId: row.id,
+      admin: isAdmin(req) && row.user_id !== req.user.id,
+    });
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+apiRouter.get('/folders', requireAuth, (req, res) => {
+  const rows = db
+    .prepare(
+      `SELECT fo.*, COUNT(f.id) AS file_count, COALESCE(SUM(f.size), 0) AS bytes
+       FROM folders fo
+       LEFT JOIN files f ON f.folder_id = fo.id AND (f.expires_at IS NULL OR f.expires_at > ?)
+       WHERE fo.user_id = ?
+       GROUP BY fo.id ORDER BY fo.created_at ASC`,
+    )
+    .all(nowIso(), req.user.id);
+  res.json({
+    folders: rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      color: row.color,
+      files: Number(row.file_count || 0),
+      bytes: Number(row.bytes || 0),
+      createdAt: row.created_at,
+    })),
+  });
+});
+
+apiRouter.post('/folders', requireAuth, (req, res) => {
+  const name = String(req.body?.name || '').trim().slice(0, 48);
+  if (!name) {
+    res.status(400).json({ error: 'folder name is required' });
+    return;
+  }
+  const existing = db
+    .prepare('SELECT id FROM folders WHERE user_id = ? AND lower(name) = lower(?)')
+    .get(req.user.id, name);
+  if (existing) {
+    res.status(409).json({ error: 'a folder with that name already exists' });
+    return;
+  }
+  const colors = ['amber', 'sky', 'green', 'rose', 'violet'];
+  const color = colors.includes(req.body?.color) ? req.body.color : 'amber';
+  const id = randomId(8);
+  db.prepare(
+    'INSERT INTO folders (id, user_id, name, color, created_at) VALUES (?, ?, ?, ?, ?)',
+  ).run(id, req.user.id, name, color, nowIso());
+  res.status(201).json({ folder: { id, name, color, files: 0, bytes: 0, createdAt: nowIso() } });
+});
+
+apiRouter.delete('/folders/:id', requireAuth, (req, res) => {
+  const row = db.prepare('SELECT * FROM folders WHERE id = ?').get(req.params.id);
+  if (!row || (row.user_id !== req.user.id && !isAdmin(req))) {
+    res.status(404).json({ error: 'folder not found' });
+    return;
+  }
+  db.prepare('UPDATE files SET folder_id = NULL WHERE folder_id = ?').run(row.id);
+  db.prepare('DELETE FROM folders WHERE id = ?').run(row.id);
+  res.json({ ok: true });
+});
+
+apiRouter.get('/tokens', requireAuth, (req, res) => {
+  const rows = db
+    .prepare(
+      `SELECT id, name, prefix, created_at, last_used_at FROM api_tokens
+       WHERE user_id = ? ORDER BY created_at DESC`,
+    )
+    .all(req.user.id);
+  res.json({
+    tokens: rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      prefix: row.prefix,
+      createdAt: row.created_at,
+      lastUsedAt: row.last_used_at,
+    })),
+  });
+});
+
+apiRouter.post('/tokens', requireAuth, (req, res) => {
+  const name = String(req.body?.name || '').trim().slice(0, 48);
+  if (!name) {
+    res.status(400).json({ error: 'token name is required' });
+    return;
+  }
+  const token = randomToken('nmb');
+  const id = randomId(8);
+  db.prepare(
+    `INSERT INTO api_tokens (id, user_id, name, token_hash, prefix, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(id, req.user.id, name, sha256(token), token.slice(0, 12), nowIso());
+  res.status(201).json({
+    token: {
+      id,
+      name,
+      prefix: token.slice(0, 12),
+      secret: token,
+      createdAt: nowIso(),
+      lastUsedAt: null,
+    },
+  });
+});
+
+apiRouter.delete('/tokens/:id', requireAuth, (req, res) => {
+  const result = db
+    .prepare('DELETE FROM api_tokens WHERE id = ? AND user_id = ?')
+    .run(req.params.id, req.user.id);
+  if (!Number(result.changes)) {
+    res.status(404).json({ error: 'token not found' });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+apiRouter.get('/short-links', requireAuth, (req, res) => {
+  const all = isAdmin(req) && String(req.query.scope || 'all') !== 'mine';
+  const rows = all
+    ? db
+        .prepare(
+          `SELECT sl.*, u.username AS owner_name FROM short_links sl
+           JOIN users u ON u.id = sl.user_id ORDER BY sl.created_at DESC LIMIT 200`,
+        )
+        .all()
+    : db
+        .prepare('SELECT * FROM short_links WHERE user_id = ? ORDER BY created_at DESC LIMIT 100')
+        .all(req.user.id);
+  res.json({
+    links: rows.map((row) => ({
+      id: row.id,
+      code: row.code,
+      url: row.url,
+      shortUrl: shortLinkUrl(req, row.code),
+      clicks: row.clicks,
+      createdAt: row.created_at,
+      ownerId: row.user_id,
+      ownerName: row.owner_name || null,
+    })),
+    scope: all ? 'all' : 'mine',
+  });
+});
+
+function createShortLink(req, res) {
+  const target = cleanUrl(req.body?.url || req.body?.target);
+  if (!target) {
+    res.status(400).json({ error: 'a valid http(s) URL is required' });
+    return;
+  }
+  let code = shortCode(7);
+  for (let attempts = 0; attempts < 8; attempts += 1) {
+    if (!db.prepare('SELECT 1 FROM short_links WHERE code = ?').get(code)) break;
+    code = shortCode(8);
+  }
+  const id = randomId(8);
+  db.prepare(
+    'INSERT INTO short_links (id, code, url, user_id, created_at) VALUES (?, ?, ?, ?, ?)',
+  ).run(id, code, target, req.user.id, nowIso());
+  const shortUrl = shortLinkUrl(req, code);
+  const payload = {
+    link: {
+      id,
+      code,
+      url: target,
+      shortUrl,
+      clicks: 0,
+      createdAt: nowIso(),
+    },
+    url: shortUrl,
+    shortUrl,
+    code,
+  };
+  if (isTruthyHeader(req.headers['x-zipline-no-json'])) {
+    res.type('text/plain').send(shortUrl);
+    return;
+  }
+  res.status(201).json(payload);
+}
+
+apiRouter.post('/short-links', requireAuth, createShortLink);
+apiRouter.post('/shorten', requireUploadAuth, createShortLink);
+
+apiRouter.delete('/short-links/:id', requireAuth, (req, res) => {
+  const row = db.prepare('SELECT * FROM short_links WHERE id = ?').get(req.params.id);
+  if (!row || (row.user_id !== req.user.id && !isAdmin(req))) {
+    res.status(404).json({ error: 'link not found' });
+    return;
+  }
+  db.prepare('DELETE FROM short_links WHERE id = ?').run(row.id);
+  res.json({ ok: true });
+});
+
+// ---- Reports -------------------------------------------------------------
+
+const REPORT_REASONS = ['abuse', 'copyright', 'malware', 'privacy', 'spam', 'other'];
+
+function resolveReportTarget(req) {
+  const body = req.body || {};
+  if (body.fileId) {
+    const file = db.prepare('SELECT * FROM files WHERE id = ?').get(String(body.fileId));
+    if (file) return { file };
+  }
+  if (body.shortCode) {
+    const link = db.prepare('SELECT * FROM short_links WHERE code = ?').get(String(body.shortCode));
+    if (link) return { shortLink: link };
+  }
+  const raw = String(body.url || '').trim();
+  if (raw) {
+    try {
+      const url = new URL(raw, publicBaseUrl(req));
+      const parts = url.pathname.split('/').filter(Boolean);
+      if (parts[0] === 'u' && parts[1]) {
+        const name = decodeURIComponent(parts[1]);
+        const direct = db.prepare('SELECT * FROM files WHERE name = ?').get(name);
+        if (direct) return { file: direct };
+        const candidates = db.prepare('SELECT * FROM files WHERE name LIKE ?').all(`${name}.%`);
+        const file = candidates.find((candidate) => candidate.name.replace(/\.[^.]+$/, '') === name);
+        if (file) return { file };
+      }
+      if (parts[0] === 's' && parts[1]) {
+        const link = db
+          .prepare('SELECT * FROM short_links WHERE code = ?')
+          .get(decodeURIComponent(parts[1]));
+        if (link) return { shortLink: link };
+      }
+      return { targetUrl: url.toString() };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+apiRouter.post('/reports', requireAuth, (req, res) => {
+  const reason = String(req.body?.reason || '').trim();
+  const details = String(req.body?.details || '').trim().slice(0, 2000);
+  if (!REPORT_REASONS.includes(reason)) {
+    res.status(400).json({ error: 'a valid report reason is required' });
+    return;
+  }
+  const target = resolveReportTarget(req);
+  if (!target) {
+    res.status(404).json({ error: 'could not find the file or link to report' });
+    return;
+  }
+  const existing = db
+    .prepare(
+      `SELECT id FROM reports WHERE reporter_id = ? AND status IN ('open', 'reviewing')
+       AND ((file_id IS NOT NULL AND file_id = ?) OR (short_link_id IS NOT NULL AND short_link_id = ?))`,
+    )
+    .get(req.user.id, target.file?.id || null, target.shortLink?.id || null);
+  if (existing) {
+    res.status(409).json({ error: 'you already have an open report for this target' });
+    return;
+  }
+  const id = randomId(10);
+  db.prepare(
+    `INSERT INTO reports (
+      id, reporter_id, file_id, short_link_id, target_url, reason, details, status, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+  ).run(
+    id,
+    req.user.id,
+    target.file?.id || null,
+    target.shortLink?.id || null,
+    target.targetUrl || null,
+    reason,
+    details || null,
+    nowIso(),
+    nowIso(),
+  );
+  apiLog.info('report created', {
+    reporterId: req.user.id,
+    reportId: id,
+    fileId: target.file?.id || null,
+    shortLinkId: target.shortLink?.id || null,
+    reason,
+  });
+  res.status(201).json({ report: { id, status: 'open' } });
+});
+
+apiRouter.get('/reports', requireAuth, (req, res) => {
+  const rows = db
+    .prepare(
+      `SELECT r.*, f.original_name AS file_original_name, f.name AS file_name,
+        sl.code AS short_code, sl.url AS short_target
+       FROM reports r
+       LEFT JOIN files f ON f.id = r.file_id
+       LEFT JOIN short_links sl ON sl.id = r.short_link_id
+       WHERE r.reporter_id = ? ORDER BY r.created_at DESC LIMIT 100`,
+    )
+    .all(req.user.id);
+  res.json({
+    reports: rows.map((row) => ({
+      id: row.id,
+      target: row.file_id
+        ? { type: 'file', name: row.file_original_name || row.file_name, id: row.file_id }
+        : row.short_link_id
+          ? { type: 'link', code: row.short_code, url: row.short_target, id: row.short_link_id }
+          : { type: 'url', url: row.target_url },
+      reason: row.reason,
+      details: row.details,
+      status: row.status,
+      resolutionNote: row.resolution_note,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    })),
+  });
+});
+
+apiRouter.patch('/profile', requireAuth, (req, res) => {
+  const username = String(req.body?.username || '').trim().slice(0, 32);
+  if (!/^[a-zA-Z0-9._-]{3,32}$/.test(username)) {
+    res.status(400).json({ error: 'username must be 3-32 characters' });
+    return;
+  }
+  const clash = db
+    .prepare('SELECT id FROM users WHERE lower(username) = lower(?) AND id != ?')
+    .get(username, req.user.id);
+  if (clash) {
+    res.status(409).json({ error: 'username is already taken' });
+    return;
+  }
+  db.prepare('UPDATE users SET username = ?, updated_at = ? WHERE id = ?').run(
+    username,
+    nowIso(),
+    req.user.id,
+  );
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  res.json({ user: publicUser(user) });
+});
+
+apiRouter.get('/quota', requireAuth, (req, res) => {
+  const usage = getUserUsage(req.user.id);
+  res.json({
+    quotaBytes: effectiveQuota(req.user),
+    maxUploadBytes: effectiveMaxUpload(req.user),
+    fileLimit: Number(req.user.file_limit || 0),
+    files: Number(usage.files || 0),
+    bytes: Number(usage.bytes || 0),
+    settings: getSettings().site_name,
+  });
+});

@@ -1,0 +1,25 @@
+[Unit]
+Description=Nimbus self-hosted file sharing
+Documentation=https://github.com/DeadLaurin/nimbus
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nimbus
+Group=nimbus
+WorkingDirectory=/opt/nimbus
+Environment=NODE_ENV=production
+EnvironmentFile=-/opt/nimbus/.env
+ExecStart=/usr/bin/node scripts/start.mjs
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+KillMode=mixed
+UMask=0077
+# Allows managed Caddy (a child process) to bind 80/443 as a non-root service.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

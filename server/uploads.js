@@ -1,0 +1,853 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { Router } from 'express';
+import multer from 'multer';
+import sharp from 'sharp';
+import { config } from './config.js';
+import { db, nowIso } from './db.js';
+import { requireUploadAuth } from './auth.js';
+import { hashPassword, randomId, sha256, verifyPassword } from './security.js';
+import {
+  extensionForMime,
+  extensionOf,
+  fileKind,
+  filePathUrl,
+  friendlyName,
+  inferMime,
+  isTruthyHeader,
+  parseDeletesAt,
+  parseInteger,
+  safeOriginalName,
+  sanitizeExt,
+  serializeFile,
+  thumbnailUrl,
+} from './utils.js';
+
+const upload = multer({
+  dest: config.tmpDir,
+  limits: {
+    fileSize: config.maxUploadBytes,
+    files: 20,
+    fields: 20,
+  },
+});
+
+const partialLocks = new Set();
+
+export function uploadLimitsFor(user) {
+  return {
+    quotaBytes: Number(user.quota_bytes || 0),
+    maxUploadBytes:
+      Number(user.max_upload_bytes || 0) > 0
+        ? Math.min(config.maxUploadBytes, Number(user.max_upload_bytes))
+        : config.maxUploadBytes,
+    fileLimit: Number(user.file_limit || 0),
+  };
+}
+
+function assertCanUpload(user, incomingBytes) {
+  const limits = uploadLimitsFor(user);
+  if (incomingBytes > limits.maxUploadBytes) {
+    const error = new Error(`file size too big for this account (${limits.maxUploadBytes} bytes)`);
+    error.status = 413;
+    throw error;
+  }
+  const usage = db
+    .prepare(
+      `SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes
+       FROM files WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?)`,
+    )
+    .get(user.id, nowIso());
+  if (limits.quotaBytes > 0 && Number(usage.bytes || 0) + incomingBytes > limits.quotaBytes) {
+    const error = new Error('storage quota exceeded for this account');
+    error.status = 413;
+    throw error;
+  }
+  if (limits.fileLimit > 0 && Number(usage.files || 0) + 1 > limits.fileLimit) {
+    const error = new Error(`file limit reached for this account (${limits.fileLimit})`);
+    error.status = 413;
+    throw error;
+  }
+  return limits;
+}
+
+function withMulter(handler) {
+  return (req, res, next) => {
+    handler(req, res, (error) => {
+      if (!error) {
+        next();
+        return;
+      }
+      if (error instanceof multer.MulterError) {
+        const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+        res.status(status).json({
+          error:
+            error.code === 'LIMIT_FILE_SIZE'
+              ? 'file size too big'
+              : `upload error: ${error.message}`,
+        });
+        return;
+      }
+      next(error);
+    });
+  };
+}
+
+const receiveFiles = withMulter(upload.array('file', 20));
+const receiveChunk = withMulter(upload.single('file'));
+
+function cleanDomain(value) {
+  const first = String(value || '').split(',')[0].trim();
+  if (!first) return null;
+  if (/^https?:\/\//i.test(first)) return first.replace(/\/+$/, '');
+  return `https://${first.replace(/\/+$/, '')}`;
+}
+
+function readOptions(req) {
+  const headers = req.headers;
+  let deletesAt = null;
+  if (headers['x-zipline-deletes-at']) {
+    const parsed = parseDeletesAt(headers['x-zipline-deletes-at']);
+    if (parsed === 'invalid') {
+      const error = new Error('invalid date');
+      error.status = 400;
+      throw error;
+    }
+    deletesAt = parsed;
+  }
+
+  const maxViews = parseInteger(headers['x-zipline-max-views'], 0);
+  const password = String(headers['x-zipline-password'] || '');
+  const folderId = String(headers['x-zipline-folder'] || '') || null;
+  let validFolder = null;
+  if (folderId && req.user) {
+    const folder = db
+      .prepare('SELECT id FROM folders WHERE id = ? AND user_id = ?')
+      .get(folderId, req.user.id);
+    validFolder = folder?.id || null;
+  }
+
+  return {
+    deletesAt,
+    format: String(headers['x-zipline-format'] || 'random').toLowerCase(),
+    filename: headers['x-zipline-filename'] ? String(headers['x-zipline-filename']) : null,
+    originalName: isTruthyHeader(headers['x-zipline-original-name']),
+    extensionless: isTruthyHeader(headers['x-zipline-extensionless']),
+    extension: sanitizeExt(headers['x-zipline-file-extension'] || ''),
+    maxViews,
+    passwordHash: password ? hashPassword(password) : null,
+    folderId: validFolder,
+    domain: cleanDomain(headers['x-zipline-domain']),
+    noJson:
+      isTruthyHeader(headers['x-zipline-no-json']) || isTruthyHeader(headers['no-json']),
+  };
+}
+
+function dateBaseName() {
+  const date = new Date();
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(
+    date.getHours(),
+  )}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
+
+function baseNameFor(originalName, options) {
+  const originalBase = safeOriginalName(originalName).replace(/\.[^.]+$/, '');
+  if (options.filename) {
+    const explicit = safeOriginalName(options.filename);
+    return explicit.replace(/\.[^.]+$/, '');
+  }
+  switch (options.format) {
+    case 'name':
+      return originalBase;
+    case 'date':
+      return dateBaseName();
+    case 'uuid':
+      return crypto.randomUUID();
+    case 'gfycat':
+    case 'random-words':
+      return friendlyName();
+    case 'random':
+    default:
+      return crypto.randomBytes(6).toString('hex');
+  }
+}
+
+function resolveExtension(originalName, mime, options) {
+  if (options.extension) return options.extension;
+  if (options.filename) {
+    const explicit = extensionOf(options.filename);
+    if (explicit) return explicit;
+  }
+  return extensionOf(originalName) || extensionForMime(mime, 'bin');
+}
+
+function uniqueName(base, ext) {
+  const sanitized = String(base)
+    .replace(/[^a-zA-Z0-9._-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-_.]+|[-_.]+$/g, '')
+    .slice(0, 96) || randomId(7);
+  let candidate = `${sanitized}${ext ? `.${ext}` : ''}`;
+  let counter = 2;
+  while (db.prepare('SELECT 1 FROM files WHERE name = ?').get(candidate)) {
+    candidate = `${sanitized}-${counter}${ext ? `.${ext}` : ''}`;
+    counter += 1;
+  }
+  return candidate;
+}
+
+async function imageDetails(filePath, ext, id) {
+  const result = { width: null, height: null, thumbnail: null, removedGps: 0 };
+  try {
+    let meta = await sharp(filePath).metadata();
+    if (!meta.format) return result;
+    result.width = meta.width || null;
+    result.height = meta.height || null;
+    const canSanitize = meta.exif && ['jpeg', 'png', 'webp', 'tiff'].includes(meta.format);
+    if (canSanitize) {
+      const cleanPath = path.join(config.tmpDir, `${id}-clean.${ext}`);
+      try {
+        await sharp(filePath).rotate().toFile(cleanPath);
+        await fsp.rename(cleanPath, filePath);
+        result.removedGps = 1;
+        meta = await sharp(filePath).metadata();
+        result.width = meta.width || result.width;
+        result.height = meta.height || result.height;
+      } catch (error) {
+        console.warn('[nimbus] metadata strip failed:', error.message);
+        await fsp.rm(cleanPath, { force: true });
+      }
+    }
+    const thumbName = `${id}.webp`;
+    const thumbPath = path.join(config.thumbsDir, thumbName);
+    await sharp(filePath)
+      .rotate()
+      .resize({ width: 900, height: 900, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toFile(thumbPath);
+    result.thumbnail = thumbPath;
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.warn('[nimbus] image inspection skipped:', error.message);
+    }
+  }
+  return result;
+}
+
+function pickUploadResponseUrl(req, row, options) {
+  const serialized = serializeFile(req, row, {
+    domain: options.domain,
+    extensionless: options.extensionless,
+  });
+  return serialized;
+}
+
+export async function finalizeUpload({
+  req,
+  filePath,
+  originalName,
+  mime,
+  size,
+  userId,
+  options,
+}) {
+  const cleanName = safeOriginalName(originalName || 'upload');
+  const owner = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  if (!owner || owner.status !== 'active') {
+    const error = new Error('account is not active');
+    error.status = 423;
+    throw error;
+  }
+  assertCanUpload(owner, Number(size));
+  const ext = resolveExtension(cleanName, mime, options);
+  const base = baseNameFor(cleanName, options);
+  const name = uniqueName(base, ext);
+  const id = randomId(10);
+  const destination = path.join(config.uploadsDir, name);
+
+  await fsp.rename(filePath, destination);
+
+  let finalSize = size;
+  try {
+    finalSize = (await fsp.stat(destination)).size;
+  } catch {
+    // Keep the multer size if stat races with the rename.
+  }
+
+  const details = await imageDetails(destination, ext, id);
+  const effectiveMime = details.thumbnail
+    ? inferMime(cleanName, mime)
+    : mime || 'application/octet-stream';
+
+  const row = {
+    id,
+    user_id: userId,
+    name,
+    original_name: cleanName,
+    ext,
+    mime: effectiveMime,
+    size: finalSize,
+    width: details.width,
+    height: details.height,
+    path: destination,
+    thumbnail: details.thumbnail,
+    created_at: nowIso(),
+    expires_at: options.deletesAt || null,
+    max_views: options.maxViews || 0,
+    views: 0,
+    password_hash: options.passwordHash || null,
+    protected: options.passwordHash ? 1 : 0,
+    removed_gps: details.removedGps,
+    folder_id: options.folderId || null,
+    owner_name: owner.username,
+  };
+
+  try {
+    db.prepare(
+      `INSERT INTO files (
+        id, user_id, name, original_name, ext, mime, size, width, height, path,
+        thumbnail, created_at, expires_at, max_views, views, password_hash,
+        protected, removed_gps, folder_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      row.id,
+      row.user_id,
+      row.name,
+      row.original_name,
+      row.ext,
+      row.mime,
+      row.size,
+      row.width,
+      row.height,
+      row.path,
+      row.thumbnail,
+      row.created_at,
+      row.expires_at,
+      row.max_views,
+      row.views,
+      row.password_hash,
+      row.protected,
+      row.removed_gps,
+      row.folder_id,
+    );
+  } catch (error) {
+    await fsp.rm(destination, { force: true });
+    if (details.thumbnail) await fsp.rm(details.thumbnail, { force: true });
+    throw error;
+  }
+
+  return pickUploadResponseUrl(req, row, options);
+}
+
+export async function deleteFileRecord(file) {
+  if (!file) return;
+  await fsp.rm(file.path, { force: true });
+  if (file.thumbnail) await fsp.rm(file.thumbnail, { force: true });
+  db.prepare('DELETE FROM files WHERE id = ?').run(file.id);
+}
+
+function parseRange(value) {
+  const match = String(value || '').match(/^bytes (\d+)-(\d+)\/(\d+)$/);
+  if (!match) return null;
+  const start = Number(match[1]);
+  const end = Number(match[2]);
+  const total = Number(match[3]);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || !Number.isSafeInteger(total)) {
+    return null;
+  }
+  return { start, end, total };
+}
+
+async function appendChunk(source, destination) {
+  await pipeline(fs.createReadStream(source), fs.createWriteStream(destination, { flags: 'a' }));
+}
+
+function responseForUpload(req, res, files, options) {
+  if (options.noJson) {
+    res
+      .status(200)
+      .type('text/plain')
+      .send(files.map((file) => file.url).join('\n'));
+    return;
+  }
+  res.status(200).json({
+    files,
+    urls: files.map((file) => file.url),
+    expiresAt: files[0]?.expiresAt || null,
+    deletesAt: files[0]?.expiresAt || null,
+    removed_gps: Boolean(files[0]?.removedGps),
+    partialSuccess: false,
+  });
+}
+
+export const uploadRouter = Router();
+
+uploadRouter.post('/upload', requireUploadAuth, receiveFiles, async (req, res, next) => {
+  try {
+    const incoming = req.files || [];
+    if (!incoming.length) {
+      res.status(400).json({ error: 'no files' });
+      return;
+    }
+    const options = readOptions(req);
+    const files = [];
+    for (let index = 0; index < incoming.length; index += 1) {
+      const item = incoming[index];
+      if (!item.size) {
+        await fsp.rm(item.path, { force: true });
+        res.status(400).json({ error: `file[${index}]: empty file` });
+        return;
+      }
+      const originalName = safeOriginalName(item.originalname || `upload-${index + 1}`);
+      const mime = inferMime(originalName, item.mimetype);
+      try {
+        const uploaded = await finalizeUpload({
+          req,
+          filePath: item.path,
+          originalName,
+          mime,
+          size: item.size,
+          userId: req.user.id,
+          options,
+        });
+        files.push(uploaded);
+      } catch (error) {
+        await fsp.rm(item.path, { force: true });
+        throw error;
+      }
+    }
+    responseForUpload(req, res, files, options);
+  } catch (error) {
+    next(error);
+  }
+});
+
+uploadRouter.post('/upload/partial', requireUploadAuth, receiveChunk, async (req, res, next) => {
+  try {
+    if (!req.file) {
+      res.status(400).json({ error: 'no chunk provided' });
+      return;
+    }
+    const range = parseRange(req.headers['content-range']);
+    if (!range) {
+      await fsp.rm(req.file.path, { force: true });
+      res.status(400).json({ error: 'invalid content-range, expected bytes start-end/total' });
+      return;
+    }
+    const { start, end, total } = range;
+    if (start < 0 || end < start || total <= 0 || end >= total) {
+      await fsp.rm(req.file.path, { force: true });
+      res.status(400).json({ error: 'invalid content-range' });
+      return;
+    }
+    if (total > uploadLimitsFor(req.user).maxUploadBytes) {
+      await fsp.rm(req.file.path, { force: true });
+      res.status(413).json({ error: 'file size too big for this account' });
+      return;
+    }
+    const chunkSize = end - start + 1;
+    if (Number(req.file.size) !== chunkSize) {
+      await fsp.rm(req.file.path, { force: true });
+      res.status(400).json({
+        error: `chunk size mismatch: content-range declares ${chunkSize} bytes, received ${req.file.size}`,
+      });
+      return;
+    }
+
+    const rawToken = String(req.headers['x-zipline-p-token'] || '').trim();
+    const claimsLastChunk = isTruthyHeader(req.headers['x-zipline-p-lastchunk']);
+    if (claimsLastChunk && end + 1 !== total) {
+      await fsp.rm(req.file.path, { force: true });
+      res.status(400).json({ error: 'last chunk must end at total size - 1' });
+      return;
+    }
+    const lastChunk = end + 1 === total;
+
+    if (!rawToken) {
+      if (start !== 0) {
+        await fsp.rm(req.file.path, { force: true });
+        res.status(400).json({ error: 'the first chunk must start at byte 0' });
+        return;
+      }
+      const options = readOptions(req);
+      const originalName = safeOriginalName(
+        req.headers['x-zipline-p-filename'] ||
+          req.headers['x-zipline-filename'] ||
+          req.file.originalname ||
+          'upload',
+      );
+      const mime = inferMime(
+        originalName,
+        String(req.headers['x-zipline-p-content-type'] || req.file.mimetype || ''),
+      );
+      try {
+        assertCanUpload(req.user, total);
+      } catch (error) {
+        await fsp.rm(req.file.path, { force: true });
+        res.status(error.status || 400).json({ error: error.message });
+        return;
+      }
+      if (!lastChunk) {
+        const partialId = randomId(12);
+        const token = `pc_${crypto.randomBytes(24).toString('base64url')}`;
+        const partialPath = path.join(config.partialsDir, `${partialId}.part`);
+        await fsp.rename(req.file.path, partialPath);
+        db.prepare(
+          `INSERT INTO partial_uploads (
+            id, token_hash, user_id, filename, mime, ext, total, received, path,
+            headers, created_at, expires_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          partialId,
+          sha256(token),
+          req.user.id,
+          originalName,
+          mime,
+          resolveExtension(originalName, mime, options),
+          total,
+          end + 1,
+          partialPath,
+          JSON.stringify(options),
+          nowIso(),
+          Date.now() + config.partialTtlMs,
+        );
+        res.json({
+          files: [],
+          partialSuccess: true,
+          partialToken: token,
+          received: end + 1,
+          total,
+        });
+        return;
+      }
+
+      // A one-request partial upload is still valid and finalizes immediately.
+      try {
+        const file = await finalizeUpload({
+          req,
+          filePath: req.file.path,
+          originalName,
+          mime,
+          size: chunkSize,
+          userId: req.user.id,
+          options,
+        });
+        responseForUpload(req, res, [file], options);
+      } catch (error) {
+        await fsp.rm(req.file.path, { force: true });
+        throw error;
+      }
+      return;
+    }
+
+    const partial = db
+      .prepare('SELECT * FROM partial_uploads WHERE token_hash = ?')
+      .get(sha256(rawToken));
+    if (!partial) {
+      await fsp.rm(req.file.path, { force: true });
+      res.status(410).json({ error: 'partial upload expired or token already used' });
+      return;
+    }
+    if (Number(partial.expires_at) <= Date.now()) {
+      await fsp.rm(req.file.path, { force: true });
+      await fsp.rm(partial.path, { force: true });
+      db.prepare('DELETE FROM partial_uploads WHERE id = ?').run(partial.id);
+      res.status(410).json({ error: 'partial upload expired' });
+      return;
+    }
+    if (partial.user_id !== req.user.id) {
+      await fsp.rm(req.file.path, { force: true });
+      res.status(403).json({ error: 'partial upload belongs to another account' });
+      return;
+    }
+    if (partialLocks.has(partial.id)) {
+      await fsp.rm(req.file.path, { force: true });
+      res.status(409).json({ error: 'another chunk is currently being processed' });
+      return;
+    }
+    if (start !== Number(partial.received)) {
+      await fsp.rm(req.file.path, { force: true });
+      res.status(400).json({
+        error: `unexpected chunk offset: expected ${partial.received}, received ${start}`,
+      });
+      return;
+    }
+    if (Number(partial.total) !== total) {
+      await fsp.rm(req.file.path, { force: true });
+      res.status(400).json({ error: 'total size changed during partial upload' });
+      return;
+    }
+
+    partialLocks.add(partial.id);
+    try {
+      await appendChunk(req.file.path, partial.path);
+      await fsp.rm(req.file.path, { force: true });
+      const received = end + 1;
+      if (received !== total) {
+        const nextToken = `pc_${crypto.randomBytes(24).toString('base64url')}`;
+        db.prepare(
+          'UPDATE partial_uploads SET received = ?, token_hash = ?, expires_at = ? WHERE id = ?',
+        ).run(received, sha256(nextToken), Date.now() + config.partialTtlMs, partial.id);
+        res.json({
+          files: [],
+          partialSuccess: true,
+          partialToken: nextToken,
+          received,
+          total,
+        });
+        return;
+      }
+
+      const options = JSON.parse(partial.headers);
+      const file = await finalizeUpload({
+        req,
+        filePath: partial.path,
+        originalName: partial.filename,
+        mime: partial.mime,
+        size: total,
+        userId: req.user.id,
+        options,
+      });
+      db.prepare('DELETE FROM partial_uploads WHERE id = ?').run(partial.id);
+      responseForUpload(req, res, [file], options);
+    } finally {
+      partialLocks.delete(partial.id);
+    }
+  } catch (error) {
+    next(error);
+  }
+});
+
+uploadRouter.get('/user/files/incomplete', requireUploadAuth, (req, res) => {
+  const rows = db
+    .prepare(
+      `SELECT id, filename, mime, total, received, created_at, expires_at
+       FROM partial_uploads WHERE user_id = ? ORDER BY created_at DESC`,
+    )
+    .all(req.user.id);
+  res.json({
+    files: rows.map((row) => ({
+      id: row.id,
+      filename: row.filename,
+      mime: row.mime,
+      total: row.total,
+      received: row.received,
+      percent: row.total ? Math.round((row.received / row.total) * 100) : 0,
+      status: 'PROCESSING',
+      createdAt: row.created_at,
+      expiresAt: new Date(Number(row.expires_at)).toISOString(),
+    })),
+  });
+});
+
+// ---- Public file delivery -------------------------------------------------
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function passwordGate(name, message = '') {
+  const title = escapeHtml(name);
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Protected file · Nimbus</title>
+<style>
+:root{color-scheme:dark;--bg:#101014;--card:#18181d;--border:#303038;--fg:#f2f2f4;--muted:#94949e;--amber:#e9a24b;--danger:#d45b5b}
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--fg);font-family:ui-sans-serif,system-ui,-apple-system,sans-serif}
+.card{width:min(420px,100%);background:rgba(24,24,29,.82);border:1px solid rgba(48,48,56,.7);border-radius:20px;padding:28px;box-shadow:0 24px 60px rgba(0,0,0,.28)}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:24px}.mark{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--amber);color:#16110a;font-weight:800}
+h1{font-size:19px;letter-spacing:-.02em;margin:0 0 6px}p{font-size:13px;line-height:1.55;color:var(--muted);margin:0 0 20px}
+label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:8px}
+input{width:100%;height:42px;border-radius:9px;border:1px solid var(--border);background:#141418;color:var(--fg);padding:0 12px;font:inherit;outline:none}
+input:focus{border-color:var(--amber);box-shadow:0 0 0 3px rgba(233,162,75,.15)}
+button{margin-top:12px;width:100%;height:42px;border-radius:9px;border:0;background:var(--amber);color:#17120b;font:600 13px ui-sans-serif,system-ui,sans-serif;cursor:pointer}
+.error{color:var(--danger);font-size:12px;margin:10px 0 0}.file{font-family:ui-monospace,monospace;font-size:11px;color:var(--muted);word-break:break-all}
+</style></head>
+<body><main class="card">
+<div class="brand"><div class="mark">N</div><strong>Nimbus</strong></div>
+<h1>This file is protected</h1>
+<p>Enter the password shared with you to open <span class="file">${title}</span>.</p>
+<form method="post" action="/u/${encodeURIComponent(name)}/unlock">
+<label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
+<button type="submit">Unlock file</button>
+${message ? `<div class="error">${escapeHtml(message)}</div>` : ''}
+</form>
+</main></body></html>`;
+}
+
+function expiredFile(file) {
+  return file.expires_at && new Date(file.expires_at).getTime() <= Date.now();
+}
+
+function mapNameToFile(name) {
+  const direct = db.prepare('SELECT * FROM files WHERE name = ?').get(name);
+  if (direct) return direct;
+  const escaped = String(name).replace(/[\\%_]/g, '\\$&');
+  const candidates = db
+    .prepare("SELECT * FROM files WHERE name LIKE ? ESCAPE '\\'")
+    .all(`${escaped}.%`);
+  return (
+    candidates.find((candidate) => candidate.name.replace(/\.[^.]+$/, '') === String(name)) || null
+  );
+}
+
+function hasUnlock(file, req) {
+  if (!file.protected) return true;
+  const raw = parseCookieHeader(req.headers.cookie);
+  const token = raw[`nimbus_unlock_${file.id}`];
+  return token === unlockCookieValue(file);
+}
+
+function parseCookieHeader(header = '') {
+  return Object.fromEntries(
+    String(header)
+      .split(';')
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((part) => {
+        const index = part.indexOf('=');
+        if (index < 0) return [part, ''];
+        const value = part.slice(index + 1);
+        try {
+          return [part.slice(0, index), decodeURIComponent(value)];
+        } catch {
+          return [part.slice(0, index), value];
+        }
+      }),
+  );
+}
+
+function unlockCookieValue(file) {
+  return crypto
+    .createHmac('sha256', config.secret)
+    .update(`${file.id}:${file.password_hash}`)
+    .digest('base64url');
+}
+
+function safeInlineType(mime) {
+  return (
+    (mime.startsWith('image/') && mime !== 'image/svg+xml') ||
+    mime.startsWith('video/') ||
+    mime.startsWith('audio/') ||
+    mime === 'application/pdf'
+  );
+}
+
+function serveStoredFile(req, res, next, { thumbnail = false } = {}) {
+  const name = req.params.name;
+  const file = mapNameToFile(name);
+  if (!file) {
+    res.status(404).type('text/plain').send('File not found');
+    return;
+  }
+  if (expiredFile(file)) {
+    deleteFileRecord(file).catch(() => {});
+    res.status(410).type('text/plain').send('File expired');
+    return;
+  }
+  const isOwner = Boolean(
+    req.user && (req.user.id === file.user_id || req.user.role === 'admin'),
+  );
+  if (file.protected && !isOwner && !hasUnlock(file, req)) {
+    if (thumbnail) {
+      res.status(401).type('text/plain').send('Protected file');
+      return;
+    }
+    res.status(401).type('html').send(passwordGate(file.name));
+    return;
+  }
+
+  if (thumbnail && !file.thumbnail) {
+    res.status(404).type('text/plain').send('No thumbnail for this file');
+    return;
+  }
+  const target = thumbnail ? file.thumbnail : file.path;
+  if (!fs.existsSync(target)) {
+    res.status(404).type('text/plain').send('File missing from storage');
+    return;
+  }
+
+  if (!thumbnail) {
+    const nextViews = Number(file.views || 0) + 1;
+    if (file.max_views > 0 && nextViews > Number(file.max_views)) {
+      deleteFileRecord(file).catch(() => {});
+      res.status(410).type('text/plain').send('View limit reached');
+      return;
+    }
+    db.prepare('UPDATE files SET views = ? WHERE id = ?').run(nextViews, file.id);
+    if (file.max_views > 0 && nextViews >= Number(file.max_views)) {
+      setTimeout(() => {
+        const latest = db.prepare('SELECT * FROM files WHERE id = ?').get(file.id);
+        if (latest) deleteFileRecord(latest).catch(() => {});
+      }, 1500).unref?.();
+    }
+  }
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; sandbox",
+  );
+  res.setHeader(
+    'Cache-Control',
+    file.max_views > 0 || file.protected
+      ? 'private, no-store'
+      : 'public, max-age=31536000, immutable',
+  );
+  const downloadName = file.original_name || file.name;
+  if (thumbnail) {
+    res.setHeader('Content-Type', 'image/webp');
+    res.setHeader('Content-Disposition', 'inline');
+  } else {
+    res.setHeader('Content-Type', file.mime || 'application/octet-stream');
+    res.setHeader(
+      'Content-Disposition',
+      `${safeInlineType(file.mime) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(downloadName).replace(/'/g, '%27')}`,
+    );
+  }
+  res.sendFile(path.resolve(target), { dotfiles: 'allow' }, (error) => {
+    if (error && !res.headersSent) next(error);
+  });
+}
+
+export const fileRouter = Router();
+
+fileRouter.get('/u/:name', (req, res, next) => serveStoredFile(req, res, next));
+fileRouter.get('/t/:name', (req, res, next) => serveStoredFile(req, res, next, { thumbnail: true }));
+
+fileRouter.post('/u/:name/unlock', (req, res) => {
+  const file = mapNameToFile(req.params.name);
+  if (!file) {
+    res.status(404).type('text/plain').send('File not found');
+    return;
+  }
+  if (!file.protected) {
+    res.redirect(303, filePathUrl(file));
+    return;
+  }
+  const password = String(req.body?.password || '');
+  if (!verifyPassword(password, file.password_hash)) {
+    res.status(401).type('html').send(passwordGate(file.name, 'That password does not match.'));
+    return;
+  }
+  res.cookie(`nimbus_unlock_${file.id}`, unlockCookieValue(file), {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: config.secureCookies,
+    path: '/',
+    maxAge: 60 * 60 * 1000,
+  });
+  res.redirect(303, filePathUrl(file));
+});
+
+

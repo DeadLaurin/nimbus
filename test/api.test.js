@@ -1,0 +1,544 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { buildCaddyfile } from '../server/caddy.js';
+import { generateTotp } from '../server/totp.js';
+
+const port = 3942;
+const base = `http://127.0.0.1:${port}`;
+let server;
+let dataDir;
+let logs = '';
+let adminCookie = '';
+let adminId = '';
+let aliceCookie = '';
+let aliceId = '';
+let adminFileId = '';
+let aliceFileId = '';
+let aliceFileUrl = '';
+let reportId = '';
+let totpSecret = '';
+
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+function firstCookie(response) {
+  const raw = response.headers.getSetCookie?.() || [];
+  const header = raw[0] || response.headers.get('set-cookie') || '';
+  return header.split(';')[0];
+}
+
+async function waitForServer() {
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`${base}/api/health`);
+      if (response.ok) return;
+    } catch {
+      // Booting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error(`Server did not start. Logs:\n${logs}`);
+}
+
+async function api(pathname, init = {}) {
+  return fetch(`${base}${pathname}`, init);
+}
+
+async function json(pathname, init = {}) {
+  const response = await api(pathname, init);
+  const body = await response.json().catch(() => null);
+  return { response, body };
+}
+
+function auth(cookie, extra = {}) {
+  return { cookie, ...extra };
+}
+
+before(async () => {
+  dataDir = await mkdtemp(path.join(os.tmpdir(), 'nimbus-v2-test-'));
+  server = spawn(process.execPath, ['server/index.js'], {
+    cwd: path.resolve(import.meta.dirname, '..'),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DATA_DIR: dataDir,
+      PUBLIC_URL: base,
+      NIMBUS_PUBLIC_UPLOADS: 'false',
+      NIMBUS_MAX_UPLOAD_BYTES: String(2 * 1024 * 1024),
+      NIMBUS_STORAGE_QUOTA_BYTES: String(20 * 1024 * 1024),
+      NIMBUS_LOG_LEVEL: 'debug',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  server.stdout.on('data', (chunk) => {
+    logs += chunk.toString();
+  });
+  server.stderr.on('data', (chunk) => {
+    logs += chunk.toString();
+  });
+  await waitForServer();
+});
+
+after(async () => {
+  if (server && !server.killed) {
+    server.kill('SIGTERM');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  if (dataDir) await rm(dataDir, { recursive: true, force: true });
+});
+
+test('first run requires setup and starts with zero users', async () => {
+  const health = await json('/api/health');
+  assert.equal(health.response.status, 200);
+  assert.equal(health.body.setupRequired, true);
+  const bootstrap = await json('/api/bootstrap');
+  assert.equal(bootstrap.body.setupRequired, true);
+  assert.equal(bootstrap.body.passkeysAvailable, false);
+  const me = await api('/api/auth/me');
+  assert.equal(me.status, 401);
+  const demo = await api('/api/auth/demo', { method: 'POST' });
+  assert.equal(demo.status, 404);
+});
+
+test('setup creates the owner account and signs it in', async () => {
+  const result = await json('/api/setup', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      username: 'owner',
+      password: 'owner-password-123',
+      displayName: 'Owner',
+      email: 'owner@example.com',
+      siteName: 'Nimbus Test',
+      siteUrl: base,
+      caddyMode: 'none',
+    }),
+  });
+  assert.equal(result.response.status, 201);
+  assert.equal(result.body.user.role, 'admin');
+  adminId = result.body.user.id;
+  adminCookie = firstCookie(result.response);
+  assert.match(adminCookie, /^nimbus_session=/);
+  const bootstrap = await json('/api/bootstrap');
+  assert.equal(bootstrap.body.setupRequired, false);
+  assert.equal(bootstrap.body.name, 'Nimbus Test');
+  const me = await json('/api/auth/me', { headers: { cookie: adminCookie } });
+  assert.equal(me.body.user.username, 'owner');
+});
+
+test('session login works after setup', async () => {
+  const result = await json('/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'owner', password: 'owner-password-123' }),
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.user.id, adminId);
+  adminCookie = firstCookie(result.response);
+});
+
+test('admin creates a limited member account', async () => {
+  const result = await json('/api/admin/users', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({
+      username: 'alice',
+      password: 'alice-password-123',
+      email: 'alice@example.com',
+      role: 'user',
+      quotaBytes: 1024 * 1024,
+      maxUploadBytes: 512 * 1024,
+      fileLimit: 3,
+    }),
+  });
+  assert.equal(result.response.status, 201);
+  aliceId = result.body.user.id;
+  assert.equal(result.body.user.quotaBytes, 1024 * 1024);
+  assert.equal(result.body.user.maxUploadBytes, 512 * 1024);
+  const users = await json('/api/admin/users', { headers: { cookie: adminCookie } });
+  assert.equal(users.body.total, 2);
+});
+
+test('member login and upload limits are enforced', async () => {
+  const login = await json('/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'alice', password: 'alice-password-123' }),
+  });
+  assert.equal(login.response.status, 200);
+  aliceCookie = firstCookie(login.response);
+
+  const form = new FormData();
+  form.append('file', new Blob([Buffer.from('alice file')], { type: 'text/plain' }), 'alice.txt');
+  const upload = await json('/api/upload', {
+    method: 'POST',
+    headers: { cookie: aliceCookie },
+    body: form,
+  });
+  assert.equal(upload.response.status, 200);
+  aliceFileId = upload.body.files[0].id;
+  aliceFileUrl = upload.body.files[0].url;
+
+  const bigForm = new FormData();
+  bigForm.append('file', new Blob([Buffer.alloc(600 * 1024, 65)], { type: 'text/plain' }), 'big.txt');
+  const tooBig = await json('/api/upload', {
+    method: 'POST',
+    headers: { cookie: aliceCookie },
+    body: bigForm,
+  });
+  assert.equal(tooBig.response.status, 413);
+  assert.match(tooBig.body.error, /too big/);
+});
+
+test('admin file visibility is one-way', async () => {
+  const ownerForm = new FormData();
+  ownerForm.append('file', new Blob([png], { type: 'image/png' }), 'owner.png');
+  const ownerUpload = await json('/api/upload', {
+    method: 'POST',
+    headers: { cookie: adminCookie },
+    body: ownerForm,
+  });
+  assert.equal(ownerUpload.response.status, 200);
+  adminFileId = ownerUpload.body.files[0].id;
+
+  const adminList = await json('/api/files', { headers: { cookie: adminCookie } });
+  assert.equal(adminList.body.total, 2);
+  assert.deepEqual(new Set(adminList.body.files.map((file) => file.ownerName)), new Set(['owner', 'alice']));
+
+  const aliceList = await json('/api/files', { headers: { cookie: aliceCookie } });
+  assert.equal(aliceList.body.total, 1);
+  assert.equal(aliceList.body.files[0].ownerName, 'alice');
+
+  const denied = await api(`/api/files/${adminFileId}`, { headers: { cookie: aliceCookie } });
+  assert.equal(denied.status, 404);
+  const adminView = await api(`/api/files/${adminFileId}`, { headers: { cookie: adminCookie } });
+  assert.equal(adminView.status, 200);
+});
+
+test('reports flow from member to admin with a resolution note', async () => {
+  const create = await json('/api/reports', {
+    method: 'POST',
+    headers: auth(aliceCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({
+      fileId: adminFileId,
+      reason: 'privacy',
+      details: 'Contains something private.',
+    }),
+  });
+  assert.equal(create.response.status, 201);
+  reportId = create.body.report.id;
+
+  const duplicate = await api('/api/reports', {
+    method: 'POST',
+    headers: auth(aliceCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ fileId: adminFileId, reason: 'privacy' }),
+  });
+  assert.equal(duplicate.status, 409);
+
+  const queue = await json('/api/admin/reports?status=open', { headers: { cookie: adminCookie } });
+  assert.equal(queue.body.total, 1);
+  assert.equal(queue.body.reports[0].reporter.username, 'alice');
+
+  const review = await json(`/api/admin/reports/${reportId}`, {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ status: 'resolved', resolutionNote: 'Handled by the owner.' }),
+  });
+  assert.equal(review.response.status, 200);
+
+  const mine = await json('/api/reports', { headers: { cookie: aliceCookie } });
+  assert.equal(mine.body.reports[0].status, 'resolved');
+  assert.equal(mine.body.reports[0].resolutionNote, 'Handled by the owner.');
+});
+
+test('locked accounts cannot use sessions or sign in', async () => {
+  const lock = await json(`/api/admin/users/${aliceId}`, {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ status: 'locked', lockedReason: 'Review needed' }),
+  });
+  assert.equal(lock.response.status, 200);
+
+  const session = await api('/api/auth/me', { headers: { cookie: aliceCookie } });
+  assert.equal(session.status, 401);
+
+  const login = await json('/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'alice', password: 'alice-password-123' }),
+  });
+  assert.equal(login.response.status, 423);
+  assert.match(login.body.error, /locked/);
+
+  const unlock = await json(`/api/admin/users/${aliceId}`, {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ status: 'active' }),
+  });
+  assert.equal(unlock.response.status, 200);
+  const relogin = await json('/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'alice', password: 'alice-password-123' }),
+  });
+  assert.equal(relogin.response.status, 200);
+  aliceCookie = firstCookie(relogin.response);
+});
+
+test('user preferences round-trip and drive config', async () => {
+  const patch = await json('/api/auth/preferences', {
+    method: 'PATCH',
+    headers: auth(aliceCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({
+      declutter: true,
+      default_expiry: '7d',
+      default_max_views: 12,
+      default_folder_id: '',
+    }),
+  });
+  assert.equal(patch.response.status, 200);
+  assert.equal(patch.body.preferences.declutter, true);
+  const me = await json('/api/auth/me', { headers: { cookie: aliceCookie } });
+  assert.equal(me.body.user.preferences.default_expiry, '7d');
+  assert.equal(me.body.user.preferences.default_max_views, 12);
+});
+
+test('chunked uploads still work for limited accounts', async () => {
+  const payload = Buffer.from('chunked content');
+  const firstForm = new FormData();
+  firstForm.append('file', new Blob([payload.subarray(0, 7)]), 'one');
+  const first = await json('/api/upload/partial', {
+    method: 'POST',
+    headers: {
+      cookie: aliceCookie,
+      'Content-Range': `bytes 0-6/${payload.length}`,
+      'x-zipline-p-filename': 'chunked.txt',
+      'x-zipline-p-content-type': 'text/plain',
+      'x-zipline-p-lastchunk': 'false',
+    },
+    body: firstForm,
+  });
+  assert.equal(first.response.status, 200);
+  assert.ok(first.body.partialToken);
+
+  const secondForm = new FormData();
+  secondForm.append('file', new Blob([payload.subarray(7)]), 'two');
+  const second = await json('/api/upload/partial', {
+    method: 'POST',
+    headers: {
+      cookie: aliceCookie,
+      'Content-Range': `bytes 7-${payload.length - 1}/${payload.length}`,
+      'x-zipline-p-filename': 'chunked.txt',
+      'x-zipline-p-content-type': 'text/plain',
+      'x-zipline-p-lastchunk': 'true',
+      'x-zipline-p-token': first.body.partialToken,
+    },
+    body: secondForm,
+  });
+  assert.equal(second.response.status, 200);
+  assert.equal(second.body.files[0].size, payload.length);
+});
+
+test('two-factor setup, challenge, verification, recovery, and disable', async () => {
+  const setup = await json('/api/auth/2fa/setup', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: '{}',
+  });
+  assert.equal(setup.response.status, 200);
+  totpSecret = setup.body.secret;
+  assert.ok(setup.body.qrDataUrl.startsWith('data:image/png;base64,'));
+  const enable = await json('/api/auth/2fa/enable', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ code: generateTotp(totpSecret) }),
+  });
+  assert.equal(enable.response.status, 200);
+  assert.equal(enable.body.recoveryCodes.length, 8);
+
+  await api('/api/auth/logout', { method: 'POST', headers: { cookie: adminCookie } });
+  const login = await json('/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'owner', password: 'owner-password-123' }),
+  });
+  assert.equal(login.body.requires2fa, true);
+  assert.ok(login.body.challengeId);
+
+  const verify = await json('/api/auth/2fa/verify', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      challengeId: login.body.challengeId,
+      code: generateTotp(totpSecret),
+    }),
+  });
+  assert.equal(verify.response.status, 200);
+  adminCookie = firstCookie(verify.response);
+
+  await api('/api/auth/logout', { method: 'POST', headers: { cookie: adminCookie } });
+  const recoveryLogin = await json('/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'owner', password: 'owner-password-123' }),
+  });
+  const recoveryVerify = await json('/api/auth/2fa/verify', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      challengeId: recoveryLogin.body.challengeId,
+      recoveryCode: enable.body.recoveryCodes[0],
+    }),
+  });
+  assert.equal(recoveryVerify.response.status, 200);
+  adminCookie = firstCookie(recoveryVerify.response);
+  const security = await json('/api/auth/security', { headers: { cookie: adminCookie } });
+  assert.equal(security.body.recoveryCodesRemaining, 7);
+
+  const disable = await json('/api/auth/2fa/disable', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({
+      password: 'owner-password-123',
+      code: generateTotp(totpSecret),
+    }),
+  });
+  assert.equal(disable.response.status, 200);
+});
+
+test('passkey option endpoints are available', async () => {
+  const registration = await json('/api/auth/passkeys/options', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: '{}',
+  });
+  assert.equal(registration.response.status, 200);
+  assert.ok(registration.body.options.challenge);
+  assert.ok(registration.body.challengeId);
+
+  const authentication = await json('/api/auth/passkeys/authenticate/options', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(authentication.response.status, 200);
+  assert.ok(authentication.body.options.challenge);
+});
+
+test('api tokens authorize uploads and can be revoked', async () => {
+  const create = await json('/api/tokens', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ name: 'test client' }),
+  });
+  assert.equal(create.response.status, 201);
+  const token = create.body.token.secret;
+  const form = new FormData();
+  form.append('file', new Blob(['token file'], { type: 'text/plain' }), 'token.txt');
+  const upload = await api('/api/upload', {
+    method: 'POST',
+    headers: { authorization: token },
+    body: form,
+  });
+  assert.equal(upload.status, 200);
+  const revoke = await api(`/api/tokens/${create.body.token.id}`, {
+    method: 'DELETE',
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(revoke.status, 200);
+});
+
+test('backups create, list, download, and delete', async () => {
+  const create = await json('/api/admin/backups', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ label: 'test' }),
+  });
+  assert.equal(create.response.status, 201);
+  const name = create.body.backup.name;
+  const list = await json('/api/admin/backups', { headers: { cookie: adminCookie } });
+  assert.ok(list.body.backups.some((backup) => backup.name === name));
+  const download = await api(`/api/admin/backups/${encodeURIComponent(name)}/download`, {
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(download.status, 200);
+  assert.ok(Number(download.headers.get('content-length') || 0) > 100);
+  const del = await api(`/api/admin/backups/${encodeURIComponent(name)}`, {
+    method: 'DELETE',
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(del.status, 200);
+});
+
+test('site settings, logs, caddy status, and update guard are admin-only', async () => {
+  const denied = await api('/api/admin/settings', { headers: { cookie: aliceCookie } });
+  assert.equal(denied.status, 403);
+
+  const patch = await json('/api/admin/settings', {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ site_name: 'Nimbus Updated', max_users: 50 }),
+  });
+  assert.equal(patch.response.status, 200);
+  assert.equal(patch.body.settings.site_name, 'Nimbus Updated');
+
+  const logsResponse = await json('/api/admin/logs?limit=20', { headers: { cookie: adminCookie } });
+  assert.equal(logsResponse.response.status, 200);
+  assert.ok(Array.isArray(logsResponse.body.entries));
+  assert.ok(logsResponse.body.entries.length > 0);
+  const logDownload = await api('/api/admin/logs/download', { headers: { cookie: adminCookie } });
+  assert.equal(logDownload.status, 200);
+  assert.ok(Number(logDownload.headers.get('content-length') || 0) > 0);
+
+  const caddy = await json('/api/admin/caddy', { headers: { cookie: adminCookie } });
+  assert.equal(caddy.response.status, 200);
+  assert.equal(caddy.body.caddy.mode, 'none');
+
+  const update = await json('/api/admin/update', { headers: { cookie: adminCookie } });
+  assert.equal(update.response.status, 200);
+  assert.equal(update.body.enabled, false);
+  const apply = await api('/api/admin/update/apply', {
+    method: 'POST',
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(apply.status, 403);
+});
+
+test('caddyfile generation is self-contained and local-safe', () => {
+  const remote = buildCaddyfile({ domain: 'share.example.com', email: 'admin@example.com' });
+  assert.match(remote, /admin off/);
+  assert.match(remote, /share\.example\.com/);
+  assert.match(remote, /reverse_proxy 127\.0\.0\.1:3000/);
+  assert.doesNotMatch(remote, /tls internal/);
+  const local = buildCaddyfile({ domain: 'localhost', email: '' });
+  assert.match(local, /tls internal/);
+});
+
+test('admin can reset a member password and security factors', async () => {
+  const reset = await json(`/api/admin/users/${aliceId}/password`, {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ password: 'alice-new-password-123' }),
+  });
+  assert.equal(reset.response.status, 200);
+  const login = await json('/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'alice', password: 'alice-new-password-123' }),
+  });
+  assert.equal(login.response.status, 200);
+  assert.equal(login.body.user.mustChangePassword, true);
+  const security = await json(`/api/admin/users/${aliceId}/security/reset`, {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: '{}',
+  });
+  assert.equal(security.response.status, 200);
+});
