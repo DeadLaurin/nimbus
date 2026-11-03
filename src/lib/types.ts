@@ -22,6 +22,7 @@ export interface User {
   maxUploadBytes: number;
   fileLimit: number;
   lockedReason: string | null;
+  avatarUrl: string | null;
   preferences: UserPreferences;
 }
 

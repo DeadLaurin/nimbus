@@ -57,8 +57,8 @@ export function SetupWizard({
         setError('Choose a username with at least 3 characters.');
         return;
       }
-      if (password.length < 10) {
-        setError('Use a password with at least 10 characters.');
+      if (password.length < 8) {
+        setError('Use a password with at least 8 characters.');
         return;
       }
       if (password !== confirm) {
@@ -232,7 +232,7 @@ export function SetupWizard({
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <Label htmlFor="setup-password" hint="10+ characters">
+                    <Label htmlFor="setup-password" hint="8+ characters">
                       Password
                     </Label>
                     <Input
@@ -241,7 +241,7 @@ export function SetupWizard({
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
                       autoComplete="new-password"
-                      minLength={10}
+                      minLength={8}
                       required
                     />
                   </div>
@@ -253,7 +253,7 @@ export function SetupWizard({
                       value={confirm}
                       onChange={(event) => setConfirm(event.target.value)}
                       autoComplete="new-password"
-                      minLength={10}
+                      minLength={8}
                       required
                     />
                   </div>

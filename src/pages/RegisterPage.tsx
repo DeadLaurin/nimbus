@@ -52,8 +52,8 @@ export function RegisterPage({
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
-    if (password.length < 10) {
-      setError('Use at least 10 characters for the password.');
+    if (password.length < 8) {
+      setError('Use at least 8 characters for the password.');
       return;
     }
     if (password !== confirm) {
@@ -143,12 +143,12 @@ export function RegisterPage({
                   </div>
                 </div>
                 <div>
-                  <Label htmlFor="reg-password" hint="10+ characters">Password</Label>
-                  <Input id="reg-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={10} required />
+                  <Label htmlFor="reg-password" hint="8+ characters">Password</Label>
+                  <Input id="reg-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={8} required />
                 </div>
                 <div>
                   <Label htmlFor="reg-confirm">Confirm password</Label>
-                  <Input id="reg-confirm" type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} autoComplete="new-password" minLength={10} required />
+                  <Input id="reg-confirm" type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} autoComplete="new-password" minLength={8} required />
                 </div>
                 {error ? <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p> : null}
                 <Button type="submit" className="w-full" disabled={busy || !username.trim()}>

@@ -49,6 +49,7 @@ export function ApiPage({
   chunkSize,
   onCreateToken,
   onDeleteToken,
+  embedded = false,
 }: {
   baseUrl: string;
   tokens: ApiToken[];
@@ -57,6 +58,7 @@ export function ApiPage({
   chunkSize: number;
   onCreateToken: (name: string) => Promise<ApiToken>;
   onDeleteToken: (token: ApiToken) => void;
+  embedded?: boolean;
 }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -94,7 +96,7 @@ export function ApiPage({
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-3 py-4 sm:px-4 sm:py-6">
+    <div className={embedded ? 'space-y-4' : 'mx-auto w-full max-w-6xl px-3 py-4 sm:px-4 sm:py-6'}>
       <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
@@ -403,7 +405,7 @@ export function ApiPage({
           pick Nimbus as your destination. Screenshot uploads will land in this library.
         </p>
       </div>
-    </main>
+    </div>
   );
 }
 

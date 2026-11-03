@@ -1,8 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { startRegistration } from '@simplewebauthn/browser';
 import {
+  BarChart3,
+  Camera,
   Check,
   Copy,
+  Flag,
   Database,
   Eye,
   Fingerprint,
@@ -17,11 +20,13 @@ import {
   Settings2,
   ShieldCheck,
   Sparkles,
+  Terminal,
   Trash2,
   UploadCloud,
   UserRound,
 } from 'lucide-react';
 import type {
+  ApiToken,
   Bootstrap,
   Folder,
   PasskeyInfo,
@@ -32,6 +37,8 @@ import type {
   UserPreferences,
 } from '../lib/types';
 import { api, ApiError } from '../lib/api';
+import { ApiPage } from './ApiPage';
+import { ReportsPage } from './ReportsPage';
 import { cn, copyText, formatBytes, formatDate } from '../lib/utils';
 import {
   Badge,
@@ -49,7 +56,7 @@ import {
 } from '../components/ui';
 
 
-type SettingsTab = 'account' | 'defaults' | 'security' | 'folders';
+type SettingsTab = 'account' | 'usage' | 'reports' | 'api' | 'defaults' | 'security' | 'folders';
 
 export function SettingsPage({
   user,
@@ -57,22 +64,40 @@ export function SettingsPage({
   folders,
   foldersLoading,
   onUpdateProfile,
+  onUploadAvatar,
+  onRemoveAvatar,
   onChangePassword,
   onCreateFolder,
   onDeleteFolder,
   onUpdatePreferences,
   onOpenAdmin,
+  apiBaseUrl,
+  tokens,
+  tokensLoading,
+  onCreateToken,
+  onDeleteToken,
+  maxUploadBytes,
+  chunkSize,
 }: {
   user: User;
   bootstrap: Bootstrap | null;
   folders: Folder[];
   foldersLoading: boolean;
   onUpdateProfile: (username: string) => Promise<void>;
+  onUploadAvatar: (file: File) => Promise<void>;
+  onRemoveAvatar: () => Promise<void>;
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onCreateFolder: (name: string, color: string) => Promise<void>;
   onDeleteFolder: (folder: Folder) => void;
   onUpdatePreferences: (preferences: Partial<UserPreferences>) => Promise<UserPreferences>;
   onOpenAdmin: () => void;
+  apiBaseUrl: string;
+  tokens: ApiToken[];
+  tokensLoading: boolean;
+  onCreateToken: (name: string) => Promise<ApiToken>;
+  onDeleteToken: (token: ApiToken) => void;
+  maxUploadBytes: number;
+  chunkSize: number;
 }) {
   const { notify } = useToast();
   const [tab, setTab] = useState<SettingsTab>('account');
@@ -82,6 +107,8 @@ export function SettingsPage({
     null,
   );
   const [stats, setStats] = useState<Stats | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarInput = useRef<HTMLInputElement>(null);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -118,7 +145,30 @@ export function SettingsPage({
 
   useEffect(() => {
     api.get<Stats>('/api/stats?scope=mine').then(setStats).catch(() => {});
-  }, [user.id]);
+  }, [user.id, user.avatarUrl]);
+
+  async function changeAvatar(file: File | undefined) {
+    if (!file) return;
+    setAvatarBusy(true);
+    try {
+      await onUploadAvatar(file);
+    } catch (caught) {
+      notify({ title: 'Could not update profile picture', description: caught instanceof Error ? caught.message : 'Try again', tone: 'error' });
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  async function clearAvatar() {
+    setAvatarBusy(true);
+    try {
+      await onRemoveAvatar();
+    } catch (caught) {
+      notify({ title: 'Could not remove profile picture', description: caught instanceof Error ? caught.message : 'Try again', tone: 'error' });
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
 
   useEffect(() => {
     setUsername(user.username);
@@ -165,8 +215,8 @@ export function SettingsPage({
   async function savePassword(event: FormEvent) {
     event.preventDefault();
     setPasswordMessage(null);
-    if (newPassword.length < 10) {
-      setPasswordMessage({ tone: 'error', text: 'New password must be at least 10 characters.' });
+    if (newPassword.length < 8) {
+      setPasswordMessage({ tone: 'error', text: 'New password must be at least 8 characters.' });
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -389,6 +439,9 @@ export function SettingsPage({
         className="mb-4 border-b border-border/30 pb-2"
         options={[
           { value: 'account', label: 'Account', icon: <UserRound className="size-3.5" aria-hidden="true" /> },
+          { value: 'usage', label: 'Statistics', icon: <BarChart3 className="size-3.5" aria-hidden="true" /> },
+          { value: 'reports', label: 'Reports', icon: <Flag className="size-3.5" aria-hidden="true" /> },
+          { value: 'api', label: 'API', icon: <Terminal className="size-3.5" aria-hidden="true" /> },
           { value: 'defaults', label: 'Defaults', icon: <Settings2 className="size-3.5" aria-hidden="true" /> },
           { value: 'security', label: 'Security', icon: <ShieldCheck className="size-3.5" aria-hidden="true" /> },
           { value: 'folders', label: 'Folders', icon: <FolderOpen className="size-3.5" aria-hidden="true" /> },
@@ -401,8 +454,8 @@ export function SettingsPage({
             <SectionHeader icon={UserRound} title="Profile" subtitle="How you appear inside Nimbus." />
             <form onSubmit={saveProfile} className="space-y-3 p-4">
               <div className="flex items-center gap-3 rounded-xl border border-border/40 bg-input/20 p-3">
-                <span className="grid size-10 place-items-center rounded-xl bg-secondary text-sm font-semibold">
-                  {user.username.slice(0, 1).toUpperCase()}
+                <span className="relative grid size-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-secondary text-sm font-semibold">
+                  {user.avatarUrl ? <img src={user.avatarUrl} alt="" className="size-full object-cover" /> : user.username.slice(0, 1).toUpperCase()}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{user.displayName || user.username}</p>
@@ -413,6 +466,27 @@ export function SettingsPage({
                 <Badge variant={user.role === 'admin' ? 'default' : 'outline'}>
                   {user.role === 'admin' ? 'Admin' : 'Member'}
                 </Badge>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={avatarInput}
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  onChange={(event) => {
+                    void changeAvatar(event.target.files?.[0]);
+                    event.target.value = '';
+                  }}
+                />
+                <Button type="button" variant="outline" size="sm" onClick={() => avatarInput.current?.click()} disabled={avatarBusy}>
+                  {avatarBusy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Camera className="size-3.5" aria-hidden="true" />}
+                  Change photo
+                </Button>
+                {user.avatarUrl ? (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => void clearAvatar()} disabled={avatarBusy}>
+                    <Trash2 className="size-3.5" aria-hidden="true" /> Remove
+                  </Button>
+                ) : null}
               </div>
               <div>
                 <Label htmlFor="profile-username">Username</Label>
@@ -448,25 +522,6 @@ export function SettingsPage({
           </section>
 
           <section className="glass-card rounded-2xl lg:col-span-2">
-            <SectionHeader icon={Layers} title="Your usage" subtitle="Only you and the administrator can see these totals." />
-            <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
-              <UsageStat icon={HardDrive} label="Files" value={stats ? String(stats.files) : '—'} />
-              <UsageStat icon={Eye} label="Views" value={stats ? String(stats.views) : '—'} />
-              <UsageStat icon={UploadCloud} label="Stored" value={stats ? formatBytes(stats.bytes) : '—'} />
-              <UsageStat icon={Database} label="Uploaded today" value={stats ? `${stats.today.files} · ${formatBytes(stats.today.bytes)}` : '—'} />
-            </div>
-            <div className="border-t border-border/40 px-4 py-3">
-              <div className="flex items-center justify-between text-2xs text-muted-foreground">
-                <span>Storage quota</span>
-                <span>{stats ? `${formatBytes(stats.bytes)} of ${stats.quotaBytes ? formatBytes(stats.quotaBytes) : 'unlimited'}` : 'Loading…'}</span>
-              </div>
-              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-secondary">
-                <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.min(100, stats?.quotaPercent || 0)}%` }} />
-              </div>
-            </div>
-          </section>
-
-          <section className="glass-card rounded-2xl lg:col-span-2">
             <SectionHeader icon={KeyRound} title="Change password" subtitle="Signs out your other sessions." />
             <form onSubmit={savePassword} className="space-y-3 p-4">
               <div className="grid gap-3 lg:grid-cols-[1fr_1fr_1fr]">
@@ -482,7 +537,7 @@ export function SettingsPage({
                   />
                 </div>
                 <div>
-                  <Label htmlFor="new-password" hint="10+ characters">
+                  <Label htmlFor="new-password" hint="8+ characters">
                     New password
                   </Label>
                   <Input
@@ -491,7 +546,7 @@ export function SettingsPage({
                     autoComplete="new-password"
                     value={newPassword}
                     onChange={(event) => setNewPassword(event.target.value)}
-                    minLength={10}
+                    minLength={8}
                     required
                   />
                 </div>
@@ -503,7 +558,7 @@ export function SettingsPage({
                     autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(event) => setConfirmPassword(event.target.value)}
-                    minLength={10}
+                    minLength={8}
                     required
                   />
                 </div>
@@ -518,6 +573,62 @@ export function SettingsPage({
             </form>
           </section>
         </div>
+      ) : null}
+
+      {tab === 'usage' ? (
+        <div className="space-y-4">
+          <section className="glass-card rounded-2xl">
+            <SectionHeader icon={BarChart3} title="Your statistics" subtitle="Private to your account and the administrator." />
+            <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
+              <UsageStat icon={HardDrive} label="Files" value={stats ? String(stats.files) : '—'} />
+              <UsageStat icon={Eye} label="Views" value={stats ? String(stats.views) : '—'} />
+              <UsageStat icon={UploadCloud} label="Stored" value={stats ? formatBytes(stats.bytes) : '—'} />
+              <UsageStat icon={Database} label="Uploaded today" value={stats ? `${stats.today.files} · ${formatBytes(stats.today.bytes)}` : '—'} />
+            </div>
+            <div className="border-t border-border/40 px-4 py-3">
+              <div className="flex items-center justify-between text-2xs text-muted-foreground">
+                <span>Storage quota</span>
+                <span>{stats ? `${formatBytes(stats.bytes)} of ${stats.quotaBytes ? formatBytes(stats.quotaBytes) : 'unlimited'}` : 'Loading…'}</span>
+              </div>
+              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-secondary">
+                <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.min(100, stats?.quotaPercent || 0)}%` }} />
+              </div>
+            </div>
+          </section>
+          <section className="glass-card rounded-2xl">
+            <SectionHeader icon={BarChart3} title="Last seven days" subtitle="Uploads and bytes added each day." />
+            <div className="space-y-2.5 p-4">
+              {(stats?.series || []).map((point) => {
+                const max = Math.max(1, ...(stats?.series || []).map((item) => item.count));
+                return (
+                  <div key={point.day} className="grid grid-cols-[38px_minmax(0,1fr)_90px] items-center gap-2 text-2xs">
+                    <span className="text-muted-foreground">{point.label}</span>
+                    <div className="h-2 overflow-hidden rounded-full bg-secondary">
+                      <div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(2, (point.count / max) * 100)}%` }} />
+                    </div>
+                    <span className="text-right text-muted-foreground">{point.count} · {formatBytes(point.bytes)}</span>
+                  </div>
+                );
+              })}
+              {!stats ? <p className="py-4 text-center text-xs text-muted-foreground">Loading statistics…</p> : null}
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {tab === 'reports' ? <ReportsPage embedded /> : null}
+
+      {tab === 'api' ? (
+        <ApiPage
+          embedded
+          baseUrl={apiBaseUrl}
+          tokens={tokens}
+          loading={tokensLoading}
+          maxUploadBytes={maxUploadBytes}
+          chunkSize={chunkSize}
+          onCreateToken={onCreateToken}
+          onDeleteToken={onDeleteToken}
+        />
       ) : null}
 
       {tab === 'defaults' ? (

@@ -2,14 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   CloudUpload,
-  Flag,
   House,
   Images,
   Link2,
   LogOut,
   Settings,
   ShieldCheck,
-  Terminal,
   Upload,
   UserRound,
 } from 'lucide-react';
@@ -23,8 +21,6 @@ const navigation: { route: Route; label: string; icon: typeof Images; adminOnly?
   { route: 'home', label: 'Upload', icon: House },
   { route: 'library', label: 'Library', icon: Images },
   { route: 'links', label: 'Short links', icon: Link2 },
-  { route: 'reports', label: 'Reports', icon: Flag },
-  { route: 'api', label: 'API', icon: Terminal },
   { route: 'admin', label: 'Admin', icon: ShieldCheck, adminOnly: true },
 ];
 
@@ -127,8 +123,8 @@ export function Header({
               aria-expanded={menuOpen}
               aria-haspopup="menu"
             >
-              <span className="grid size-7 place-items-center rounded-md bg-secondary text-xs font-semibold text-foreground">
-                {(user.displayName || user.username).slice(0, 1).toUpperCase()}
+              <span className="grid size-7 place-items-center overflow-hidden rounded-md bg-secondary text-xs font-semibold text-foreground">
+                {user.avatarUrl ? <img src={user.avatarUrl} alt="" className="size-full object-cover" /> : (user.displayName || user.username).slice(0, 1).toUpperCase()}
               </span>
               <ChevronDown className={cn('hidden size-3.5 transition-transform sm:block', menuOpen && 'rotate-180')} aria-hidden="true" />
             </button>
@@ -152,8 +148,6 @@ export function Header({
                   <MenuButton icon={House} label="Upload home" onClick={() => onNavigate('home')} />
                   <MenuButton icon={Images} label="Library" onClick={() => onNavigate('library')} />
                   <MenuButton icon={Settings} label="Account settings" onClick={() => onNavigate('settings')} />
-                  <MenuButton icon={Flag} label="Reports" onClick={() => onNavigate('reports')} />
-                  <MenuButton icon={Terminal} label="API & clients" onClick={() => onNavigate('api')} />
                   {user.role === 'admin' ? (
                     <MenuButton icon={ShieldCheck} label="Admin console" onClick={() => onNavigate('admin')} />
                   ) : null}
@@ -178,7 +172,6 @@ export function Header({
           : [
               { route: 'home' as Route, label: 'Upload', icon: House },
               { route: 'library' as Route, label: 'Library', icon: Images },
-              { route: 'reports' as Route, label: 'Reports', icon: Flag },
               ...(user.role === 'admin' ? [{ route: 'admin' as Route, label: 'Admin', icon: ShieldCheck }] : []),
               { route: 'settings' as Route, label: 'Account', icon: Settings },
             ]

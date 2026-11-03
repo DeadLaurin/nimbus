@@ -47,8 +47,9 @@ instance is served.
 - Upload source IP stored with every file and visible to administrators.
 - **Lockdown mode** to block non-admin access, public uploads, registration, and
   public file links instantly.
-- Personal usage statistics in each account's settings; global statistics stay
-  admin-only.
+- Personal usage statistics, reports, and API/client management inside the user
+  profile; global statistics stay admin-only.
+- Profile pictures with processed square WebP avatars.
 
 ### Security
 
@@ -342,7 +343,7 @@ Managed Caddy can be selected in the first-run wizard in both modes.
 ```bash
 npm run dev        # API + Vite with HMR
 npm run build      # production bundle
-npm test           # 22 API/security/operations tests
+npm test           # 24 API/security/operations tests
 npx tsc --noEmit   # frontend types
 ```
 

@@ -258,6 +258,10 @@ if (tableExists('users')) {
   }
 }
 if (tableExists('sessions')) ensureColumn('sessions', 'ip TEXT');
+if (tableExists('users')) {
+  ensureColumn('users', 'avatar TEXT');
+  ensureColumn('users', 'avatar_updated_at TEXT');
+}
 if (tableExists('files')) {
   ensureColumn('files', 'upload_ip TEXT');
   ensureColumn('files', 'upload_user_agent TEXT');
@@ -375,6 +379,9 @@ export function publicUser(user) {
     maxUploadBytes: Number(user.max_upload_bytes || 0),
     fileLimit: Number(user.file_limit || 0),
     lockedReason: user.locked_reason || null,
+    avatarUrl: user.avatar
+      ? `/api/avatars/${encodeURIComponent(user.id)}?v=${encodeURIComponent(user.avatar_updated_at || '1')}`
+      : null,
     preferences: getUserPreferences(user.id),
   };
 }

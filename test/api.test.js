@@ -696,3 +696,46 @@ test('lockdown blocks non-admin access and public files', async () => {
   const after = await json('/api/bootstrap');
   assert.equal(after.body.lockdown, false);
 });
+
+
+test('profile pictures upload and serve', async () => {
+  const form = new FormData();
+  form.append('avatar', new Blob([png], { type: 'image/png' }), 'avatar.png');
+  const uploaded = await json('/api/profile/avatar', {
+    method: 'POST',
+    headers: { cookie: adminCookie },
+    body: form,
+  });
+  assert.equal(uploaded.response.status, 200);
+  assert.match(uploaded.body.user.avatarUrl, /^\/api\/avatars\//);
+  const image = await api(uploaded.body.user.avatarUrl);
+  assert.equal(image.status, 200);
+  assert.match(image.headers.get('content-type') || '', /image\/webp/);
+  const removed = await json('/api/profile/avatar', {
+    method: 'DELETE',
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(removed.response.status, 200);
+  assert.equal(removed.body.user.avatarUrl, null);
+});
+
+test('eight-character passwords are accepted', async () => {
+  const created = await json('/api/admin/users', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ username: 'eightchar', password: '12345678', role: 'user' }),
+  });
+  assert.equal(created.response.status, 201);
+  const login = await json('/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'eightchar', password: '12345678' }),
+  });
+  assert.equal(login.response.status, 200);
+  const removed = await json(`/api/admin/users/${created.body.user.id}`, {
+    method: 'DELETE',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ confirmUsername: 'eightchar' }),
+  });
+  assert.equal(removed.response.status, 200);
+});

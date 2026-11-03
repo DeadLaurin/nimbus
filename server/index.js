@@ -8,6 +8,7 @@ import { apiRouter } from './api.js';
 import { adminRouter } from './admin.js';
 import { auditRequest } from './audit.js';
 import { inviteAdminRouter, invitePublicRouter } from './invites.js';
+import { profileRouter } from './profile.js';
 import { backupRouter, startBackupScheduler } from './backups.js';
 import { caddyRouter, ensureCaddyOnBoot } from './caddy.js';
 import { reconcileUpdateJob, updateRouter, startUpdateScheduler } from './updater.js';
@@ -35,6 +36,7 @@ app.use(auditRequest);
 
 app.use('/api/setup', setupRouter);
 app.use('/api/invites', invitePublicRouter);
+app.use('/api', profileRouter);
 app.use('/api/admin/invites', inviteAdminRouter);
 app.use('/api/admin/backups', backupRouter);
 app.use('/api/admin/caddy', caddyRouter);

@@ -45,6 +45,9 @@ export const api = {
   get<T>(path: string) {
     return request<T>(path);
   },
+  postForm<T>(path: string, form: FormData, method: 'POST' | 'DELETE' = 'POST') {
+    return request<T>(path, { method, body: form });
+  },
   post<T>(path: string, body?: unknown) {
     return request<T>(path, {
       method: 'POST',

@@ -23,7 +23,7 @@ Content-Type: application/json
 
 {
   "username": "owner",
-  "password": "at-least-10-characters",
+  "password": "at-least-8-characters",
   "displayName": "Owner",
   "email": "owner@example.com",
   "siteName": "Nimbus",
@@ -77,6 +77,9 @@ Other session endpoints:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/auth/me` | Current user + preferences |
+| `POST` | `/api/profile/avatar` | Multipart `avatar` image, 5 MB max |
+| `DELETE` | `/api/profile/avatar` | Remove profile picture |
+| `GET` | `/api/avatars/:userId` | Public processed avatar (cache-busted) |
 | `POST` | `/api/auth/logout` | Delete session |
 | `POST` | `/api/auth/password` | Change password, requires current password |
 | `GET` | `/api/auth/security` | 2FA/passkey status |

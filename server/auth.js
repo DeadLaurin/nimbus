@@ -350,8 +350,8 @@ authRouter.get('/me', (req, res) => {
 authRouter.post('/password', requireAuth, (req, res) => {
   const currentPassword = String(req.body?.currentPassword || '');
   const newPassword = String(req.body?.newPassword || '');
-  if (newPassword.length < 10) {
-    res.status(400).json({ error: 'new password must be at least 10 characters' });
+  if (newPassword.length < 8) {
+    res.status(400).json({ error: 'new password must be at least 8 characters' });
     return;
   }
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);

@@ -3,6 +3,24 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-11-03
+
+### Added
+
+- Profile pictures with square WebP processing, upload/remove controls in account
+  settings, and avatar rendering in the header.
+- Reports, personal statistics, and API/client management now live inside the
+  user's profile settings instead of the primary navigation.
+
+### Changed
+
+- Password policy lowered from ten to eight characters across setup, invite
+  registration, admin resets, forced changes, and client validation.
+- Removed Reports and API from the main navigation; they remain available as
+  profile tabs.
+- Usage statistics were removed from the account overview and expanded into a
+  dedicated Statistics tab with seven-day upload history.
+
 ## [0.3.0] - 2026-11-03
 
 ### Added

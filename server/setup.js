@@ -60,8 +60,8 @@ setupRouter.post('/', async (req, res) => {
     res.status(400).json({ error: 'username must be 3-32 characters using letters, numbers, dots, dashes, or underscores' });
     return;
   }
-  if (password.length < 10) {
-    res.status(400).json({ error: 'password must be at least 10 characters' });
+  if (password.length < 8) {
+    res.status(400).json({ error: 'password must be at least 8 characters' });
     return;
   }
   if (siteUrl === null) {

@@ -397,6 +397,20 @@ function NimbusApp() {
     notify({ title: 'Folder created', description: result.folder.name });
   }
 
+  async function uploadAvatar(file: File) {
+    const form = new FormData();
+    form.append('avatar', file);
+    const result = await api.postForm<{ user: User }>('/api/profile/avatar', form);
+    setUser(result.user);
+    notify({ title: 'Profile picture updated' });
+  }
+
+  async function removeAvatar() {
+    const result = await api.postForm<{ user: User }>('/api/profile/avatar', new FormData(), 'DELETE');
+    setUser(result.user);
+    notify({ title: 'Profile picture removed' });
+  }
+
   async function updateProfile(username: string) {
     const result = await api.patch<{ user: User }>('/api/profile', { username });
     setUser(result.user);
@@ -663,11 +677,20 @@ function NimbusApp() {
             folders={folders}
             foldersLoading={foldersLoading}
             onUpdateProfile={updateProfile}
+            onUploadAvatar={uploadAvatar}
+            onRemoveAvatar={removeAvatar}
             onChangePassword={changePassword}
             onCreateFolder={createFolder}
             onDeleteFolder={(folderItem) => setConfirmTarget({ kind: 'folder', item: folderItem })}
             onUpdatePreferences={updatePreferences}
             onOpenAdmin={() => navigate('admin')}
+            apiBaseUrl={bootstrap?.siteUrl || window.location.origin}
+            tokens={tokens}
+            tokensLoading={tokensLoading}
+            onCreateToken={createToken}
+            onDeleteToken={(token) => setConfirmTarget({ kind: 'token', item: token })}
+            maxUploadBytes={user.maxUploadBytes || bootstrap?.maxUploadBytes || 100 * 1024 * 1024}
+            chunkSize={bootstrap?.chunkSize || 4 * 1024 * 1024}
           />
         ) : null}
 
@@ -688,7 +711,7 @@ function NimbusApp() {
         ) : null}
       </div>
 
-      <Footer version={bootstrap?.version || '0.3.0'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
+      <Footer version={bootstrap?.version || '0.3.1'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
 
       <UploadDialog
         open={uploadOpen}

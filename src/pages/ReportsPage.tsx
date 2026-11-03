@@ -40,7 +40,7 @@ const statusTone: Record<UserReport['status'], { label: string; variant: 'warnin
   dismissed: { label: 'Dismissed', variant: 'secondary' },
 };
 
-export function ReportsPage() {
+export function ReportsPage({ embedded = false }: { embedded?: boolean }) {
   const { notify } = useToast();
   const [url, setUrl] = useState('');
   const [reason, setReason] = useState('abuse');
@@ -84,7 +84,7 @@ export function ReportsPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-3 py-4 sm:px-4 sm:py-6">
+    <div className={embedded ? 'space-y-4' : 'mx-auto w-full max-w-6xl px-3 py-4 sm:px-4 sm:py-6'}>
       <div className="mb-5">
         <div className="flex items-center gap-2">
           <span className="size-1.5 rounded-full bg-warning" />
@@ -245,6 +245,6 @@ export function ReportsPage() {
           )}
         </section>
       </div>
-    </main>
+    </div>
   );
 }
