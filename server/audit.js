@@ -54,6 +54,9 @@ export function auditRequest(req, res, next) {
   }
   res.on('finish', () => {
     const user = req.user || req.auditUser || null;
+    const safePath = req.originalUrl
+      .split('?')[0]
+      .replace(/\/api\/invites\/[^/]+\/register/, '/api/invites/[redacted]/register');
     const meta = {};
     if (req.authType) meta.authType = req.authType;
     if (req.originalUrl.startsWith('/api/auth/login') && req.body?.username) {
@@ -63,9 +66,9 @@ export function auditRequest(req, res, next) {
     recordAudit({
       userId: user?.id || null,
       username: user?.username || null,
-      action: `${req.method} ${req.originalUrl.split('?')[0]}`,
+      action: `${req.method} ${safePath}`,
       method: req.method,
-      path: req.originalUrl.split('?')[0],
+      path: safePath,
       status: res.statusCode,
       ip: req.ip || req.socket?.remoteAddress || null,
       userAgent: req.headers['user-agent'] || null,

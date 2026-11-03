@@ -20,9 +20,20 @@ import { deleteFileRecord, fileRouter, uploadRouter } from './uploads.js';
 const app = express();
 
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
+app.set('trust proxy', (ip) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(String(ip)));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '128kb' }));
+app.use(['/api/auth', '/api/setup', '/api/invites'], (req, res, next) => {
+  if (req.path === '/demo' || req.method === 'DELETE' || ['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    next();
+    return;
+  }
+  if (!req.is('application/json')) {
+    res.status(415).json({ error: 'this endpoint requires application/json' });
+    return;
+  }
+  next();
+});
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -33,6 +44,29 @@ app.use((req, res, next) => {
 app.use(attachAuth);
 app.use(requestLogger);
 app.use(auditRequest);
+app.use((req, res, next) => {
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  if (req.accepts('html')) {
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; font-src 'self'; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'",
+    );
+  }
+  next();
+});
+app.use((req, res, next) => {
+  const requestPath = req.path.toLowerCase();
+  if (req.user?.must_change_password && requestPath.startsWith('/api/')) {
+    const allowed = ['/api/auth/password', '/api/auth/me', '/api/auth/logout', '/api/bootstrap'];
+    if (!allowed.includes(requestPath)) {
+      res.status(428).json({ error: 'you must change your password before continuing' });
+      return;
+    }
+  }
+  next();
+});
 
 app.use('/api/setup', setupRouter);
 app.use('/api/invites', invitePublicRouter);
@@ -48,6 +82,10 @@ app.use('/api', apiRouter);
 app.use(fileRouter);
 
 app.get('/s/:code', (req, res) => {
+  if (getSetting('lockdown') === '1' && req.user?.role !== 'admin') {
+    res.status(503).type('text/plain').send('Lockdown active');
+    return;
+  }
   const row = db
     .prepare('SELECT * FROM short_links WHERE code = ?')
     .get(String(req.params.code));
@@ -132,6 +170,18 @@ export async function cleanupExpired() {
   }
   db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
   cleanupAuthChallenges();
+  try {
+    const cutoff = Date.now() - 60 * 60 * 1000;
+    for (const name of await fsp.readdir(config.tmpDir)) {
+      const target = path.join(config.tmpDir, name);
+      const stat = await fsp.stat(target).catch(() => null);
+      if (stat?.isFile() && stat.mtimeMs < cutoff) {
+        await fsp.rm(target, { force: true }).catch(() => {});
+      }
+    }
+  } catch {
+    // Temporary directory may not exist during early startup.
+  }
 }
 
 const cleanupTimer = setInterval(() => {

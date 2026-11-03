@@ -223,7 +223,7 @@ Rules:
 - First chunk starts at `0`; each next chunk starts at the previous `received`.
 - Chunk body must match `end - start + 1`.
 - Total must stay constant and within the account upload limit.
-- Sessions expire after 30 minutes and do not survive restart.
+- Sessions expire after 30 days and are stored server-side; they survive a process restart until expiry or revocation.
 - Parallel chunks receive `409`; expired/reused tokens receive `410`.
 - `GET /api/user/files/incomplete` lists active sessions.
 
@@ -232,6 +232,7 @@ Rules:
 | Method | Path | Notes |
 | --- | --- | --- |
 | `GET` | `/api/files` | Members see own; admins see all |
+| `GET` | `/f/:id` | Public folder gallery when published |
 | `GET` | `/api/files/:id` | Owner or admin only |
 | `GET` | `/p/:name` | Embedded preview page (redirects raw when disabled) |
 | `PATCH` | `/api/files/:id` | Edit name, password, expiry, max views, folder |
@@ -270,6 +271,20 @@ source are returned only to administrators.
 Upload headers also accept `x-zipline-format: name|random` for stored filename
 mode and `x-nimbus-strip-metadata: false` to preserve EXIF/GPS metadata. Metadata
 is stripped by default.
+
+## Folders
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/folders` | List owned folders with counts and visibility |
+| `POST` | `/api/folders` | Create a private folder `{name,color}` |
+| `PATCH` | `/api/folders/:id` | Publish/unpublish with `{isPublic}` |
+| `DELETE` | `/api/folders/:id` | Delete folder; files move to Unfiled |
+| `GET` | `/f/:id` | Public folder gallery when published |
+
+Public folders expose only non-expired file metadata and preview links. They
+return `404` when private, `503` during lockdown, and respect the global
+`preview_pages` setting.
 
 ## Reports
 
@@ -319,7 +334,7 @@ All `/api/admin/*` routes require an administrator session or token.
 | `GET` | `/api/admin/users/:id` | Account + recent files |
 | `PATCH` | `/api/admin/users/:id` | Role, status, limits, forced password change |
 | `POST` | `/api/admin/users/:id/password` | Reset password, returns generated password if omitted |
-| `POST` | `/api/admin/users/:id/security/reset` | Disable 2FA, remove passkeys, revoke sessions |
+| `POST` | `/api/admin/users/:id/security/reset` | Disable 2FA, remove passkeys, revoke sessions and API tokens |
 | `DELETE` | `/api/admin/users/:id` | Delete account; body `{"confirmUsername":"alice"}` |
 
 The last active administrator cannot be demoted, locked, disabled, or deleted.
@@ -355,7 +370,21 @@ Public uploads are controlled in site settings (`public_uploads`) with separate
 `lockdown` blocks non-admin authentication, public registration/upload, and
 public file/short-link delivery. `invites_enabled` toggles self-registration.
 
-### Reports
+### Folders
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/folders` | List owned folders with counts and visibility |
+| `POST` | `/api/folders` | Create a private folder `{name,color}` |
+| `PATCH` | `/api/folders/:id` | Publish/unpublish with `{isPublic}` |
+| `DELETE` | `/api/folders/:id` | Delete folder; files move to Unfiled |
+| `GET` | `/f/:id` | Public folder gallery when published |
+
+Public folders expose only non-expired file metadata and preview links. They
+return `404` when private, `503` during lockdown, and respect the global
+`preview_pages` setting.
+
+## Reports
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -367,8 +396,9 @@ public file/short-link delivery. `invites_enabled` toggles self-registration.
 
 `GET /api/admin/settings` and `PATCH /api/admin/settings` manage site name, site
 URL, max users, default account limits, public uploads and their limits, invites,
-preview pages, lockdown mode, `chunk_size_bytes` (1–64 MiB), backups, and update
-toggles. Secrets are not returned.
+preview pages, lockdown mode, `chunk_size_bytes` (1–64 MiB),
+`blocked_file_types` (extensions and MIME patterns), backups, and update toggles.
+Secrets are not returned.
 
 Per-user upload preferences include `default_link_mode` (`raw|preview`),
 `copy_after_upload`, `compress_images` (`off|balanced|small`), `filename_mode`
@@ -401,7 +431,8 @@ and pending auth challenges are removed.
 | `GET` | `/api/admin/caddy/logs?lines=200` | Process log tail |
 
 Downloads are pinned to `NIMBUS_CADDY_VERSION` and checked against the release
-SHA-512 checksums file.
+SHA-512 checksums file. This verifies transport integrity, not a separate release
+signature.
 
 ### Updates
 

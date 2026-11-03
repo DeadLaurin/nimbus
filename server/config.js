@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+process.umask(0o077);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function bool(value, fallback = false) {
@@ -24,9 +26,9 @@ const backupsDir = path.join(dataDir, 'backups');
 const logsDir = path.join(dataDir, 'logs');
 const caddyDir = path.join(dataDir, 'caddy');
 
-fs.mkdirSync(dataDir, { recursive: true });
+fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 fs.mkdirSync(uploadsDir, { recursive: true });
-fs.mkdirSync(thumbsDir, { recursive: true });
+fs.mkdirSync(thumbsDir, { recursive: true, mode: 0o700 });
 fs.mkdirSync(partialsDir, { recursive: true });
 fs.mkdirSync(tmpDir, { recursive: true });
 fs.mkdirSync(backupsDir, { recursive: true });

@@ -411,6 +411,7 @@ export function FileDetail({
             id="edit-password"
             type="password"
             autoComplete="new-password"
+            minLength={8}
             value={editPassword}
             onChange={(event) => setEditPassword(event.target.value)}
             placeholder={file?.protected ? 'Leave blank to keep current' : 'Optional password'}

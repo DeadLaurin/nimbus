@@ -56,3 +56,20 @@ export function safeEqual(a, b) {
   const right = Buffer.from(String(b));
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
+
+
+export function verifyPasswordAsync(password, stored) {
+  if (!stored || !stored.startsWith('scrypt$')) return Promise.resolve(false);
+  const [, salt, expected] = stored.split('$');
+  if (!salt || !expected) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    crypto.scrypt(String(password), salt, 64, (error, derived) => {
+      if (error) {
+        resolve(false);
+        return;
+      }
+      const expectedBuffer = Buffer.from(expected, 'hex');
+      resolve(derived.length === expectedBuffer.length && crypto.timingSafeEqual(derived, expectedBuffer));
+    });
+  });
+}

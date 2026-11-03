@@ -74,6 +74,18 @@ if [[ "$INSTALL_DIR" == *".."* ]]; then
   echo "Install directory cannot contain '..'" >&2
   exit 1
 fi
+RESOLVED_DIR="$(readlink -m "$INSTALL_DIR")"
+if [[ -L "$INSTALL_DIR" ]]; then
+  echo "Refusing symlinked install directory: $INSTALL_DIR" >&2
+  exit 1
+fi
+if [[ "$RESOLVED_DIR" != "$SOURCE_DIR" ]]; then
+  case "$RESOLVED_DIR" in
+    /opt/*|/srv/*|/var/lib/*|/home/*) ;;
+    *) echo "Install directory must be a dedicated path under /opt, /srv, /var/lib, or /home." >&2; exit 1 ;;
+  esac
+fi
+INSTALL_DIR="$RESOLVED_DIR"
 
 copy_tree() {
   mkdir -p "$INSTALL_DIR"

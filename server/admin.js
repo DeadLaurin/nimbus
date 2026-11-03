@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
 import { config } from './config.js';
+import { validateUpdateRefs } from './updater.js';
 import {
   adminUserRow,
   db,
@@ -14,6 +15,7 @@ import {
   setSettings,
 } from './db.js';
 import { requireAdmin } from './auth.js';
+import { recordAudit } from './audit.js';
 import { hashPassword } from './security.js';
 import { logger } from './logger.js';
 import { deleteFileRecord } from './uploads.js';
@@ -331,6 +333,8 @@ function deleteUserSecurityState(userId) {
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
   db.prepare('DELETE FROM login_challenges WHERE user_id = ?').run(userId);
   db.prepare('DELETE FROM webauthn_challenges WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM api_tokens WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM passkeys WHERE user_id = ?').run(userId);
 }
 
 adminRouter.post('/users/:id/password', (req, res) => {
@@ -593,6 +597,17 @@ adminRouter.patch('/settings', (req, res) => {
     assignString('site_url', 300);
     assignString('update_branch', 80);
     assignString('update_remote', 80);
+    if (changes.update_remote || changes.update_branch) {
+      try {
+        validateUpdateRefs(
+          changes.update_remote || getSetting('update_remote', 'origin'),
+          changes.update_branch || getSetting('update_branch', 'main'),
+        );
+      } catch (error) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+    }
     assignNumber('max_users', 0);
     assignNumber('default_quota_bytes', 0);
     assignNumber('default_max_upload_bytes', 0);
@@ -613,6 +628,7 @@ adminRouter.patch('/settings', (req, res) => {
     assignNumber('public_quota_bytes', 0);
     assignNumber('public_max_upload_bytes', 0);
     assignNumber('public_file_limit', 0);
+    assignString('blocked_file_types', 1000);
     assignString('caddy_mode', 20);
     assignString('caddy_domain', 253);
     assignString('caddy_email', 160);
@@ -880,6 +896,15 @@ adminRouter.get('/logs/download', (req, res) => {
     res.status(404).json({ error: 'no log file for that date' });
     return;
   }
+  recordAudit({
+    userId: req.user.id,
+    username: req.user.username,
+    action: 'logs.download',
+    targetType: 'log',
+    targetId: date,
+    ip: req.ip,
+    userAgent: req.headers['user-agent'] || null,
+  });
   res.download(file, `nimbus-${date}.log`, { dotfiles: 'allow' });
 });
 

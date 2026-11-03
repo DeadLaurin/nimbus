@@ -19,6 +19,8 @@ instance is served.
 - Image thumbnails, optional client-side compression, optional metadata stripping
   (enabled by default), and original/random stored filenames.
 - Expiry, max views, password-protected links, folders, and short links.
+- Private-by-default folders with optional public Nimbus gallery links.
+- Administrator upload blacklist for extensions and MIME patterns.
 - ShareX / Zipline-compatible `POST /api/upload`, upload headers, `.sxcu`
   generation, and plain-text (`x-zipline-no-json`) responses.
 - Sequential `POST /api/upload/partial` chunking with single-use rotating
@@ -53,9 +55,9 @@ instance is served.
 - Upload source IP stored with every file and visible to administrators.
 - **Lockdown mode** to block non-admin access, public uploads, registration, and
   public file links instantly.
-- Personal statistics charts (uploads, views, volume), reports, and API/client
-  management inside the user profile; a separate admin Statistics tab shows the
-  whole server, every account, bandwidth, and most-viewed files.
+- Personal statistics line/area graphs (uploads, views, volume), reports, and
+  API/client management inside the user profile; a separate admin Statistics tab
+  shows the whole server, every account, bandwidth, and most-viewed files.
 - Profile pictures with processed square WebP avatars.
 - Admin library defaults to the admin's own files, with an all-users switch and
   cross-user search.
@@ -66,7 +68,8 @@ instance is served.
 - HTTP-only session cookies, API tokens stored as SHA-256 hashes.
 - TOTP two-factor authentication with QR setup and one-time recovery codes.
 - Passkey (WebAuthn) registration and passwordless sign-in for all accounts.
-- Session invalidation on lock, password reset, or security reset.
+- Session invalidation on lock, password reset, or security reset, with API
+  token and passkey revocation.
 - Login rate limiting and redacted logs.
 
 ### Operations
@@ -248,8 +251,8 @@ detached replacement itself. See [operations](docs/OPERATIONS.md) for systemd.
 - Live SSE stream.
 - Admin viewer with level/text filtering, pause/resume, today's download, and an
   in-memory clear.
-- Secrets, tokens, cookies, credentials, and recovery codes are redacted before
-  they reach any sink.
+- Sensitive structured fields are redacted before they reach log sinks. Avoid
+  placing secrets in URLs; request paths are retained for audit and debugging.
 
 Caddy output and access logs are kept separately under `data/logs/`.
 
@@ -311,8 +314,8 @@ Copy `.env.example` to `.env`:
 | `NIMBUS_SECRET` | generated | Instance secret persisted in `data/` |
 
 Site-level defaults (max users, default quota/upload/file limits, chunk size,
-backups, public uploads, and update toggles) are stored in SQLite and managed from
-the admin console.
+blocked file types, backups, public uploads, and update toggles) are stored in
+SQLite and managed from the admin console.
 
 ## Docker
 
@@ -370,7 +373,7 @@ Managed Caddy can be selected in the first-run wizard in both modes.
 ```bash
 npm run dev        # API + Vite with HMR
 npm run build      # production bundle
-npm test           # 27 API/security/operations tests
+npm test           # 29 API/security/operations tests
 npx tsc --noEmit   # frontend types
 ```
 

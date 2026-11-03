@@ -45,12 +45,24 @@ function readPid() {
   }
 }
 
+export function normalizeCaddyDomain(value) {
+  const host = String(value || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '').toLowerCase();
+  if (!host || host.length > 253) throw new Error('a valid Caddy domain is required');
+  if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(host)) {
+    throw new Error('Caddy domain must be a bare hostname or IP address');
+  }
+  return host;
+}
+
 export function buildCaddyfile({ domain, email }) {
-  const host = String(domain || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-  if (!host) throw new Error('a Caddy domain is required');
+  const host = normalizeCaddyDomain(domain);
+  const cleanEmail = String(email || '').trim();
+  if (cleanEmail && (!/^[^@\s{}]+@[^@\s{}]+\.[^@\s{}]+$/.test(cleanEmail) || cleanEmail.length > 160)) {
+    throw new Error('Caddy email address is invalid');
+  }
   const local = host === 'localhost' || host.startsWith('127.') || host.endsWith('.local');
   const global = ['  admin off'];
-  if (email) global.push(`  email ${email}`);
+  if (cleanEmail) global.push(`  email ${cleanEmail}`);
   if (config.caddyHttpPort !== 80) global.push(`  http_port ${config.caddyHttpPort}`);
   if (config.caddyHttpsPort !== 443) global.push(`  https_port ${config.caddyHttpsPort}`);
   return `{\n${global.join('\n')}\n}\n\n${host} {
@@ -161,8 +173,7 @@ export async function applyCaddyConfig({ domain, email, enabled = true }) {
     setSettings({ caddy_enabled: '0' });
     return { ...caddyStatus(), ok: true };
   }
-  const cleanDomain = String(domain || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-  if (!cleanDomain) throw new Error('a Caddy domain is required');
+  const cleanDomain = normalizeCaddyDomain(domain);
   if (!fs.existsSync(binaryPath)) {
     await installCaddy();
   }
@@ -173,7 +184,7 @@ export async function applyCaddyConfig({ domain, email, enabled = true }) {
     `${new Date().toISOString()} INFO applying managed Caddy for ${cleanDomain}\n`,
   );
 
-  const caddyEnv = { ...process.env, HOME: config.dataDir };
+  const caddyEnv = { PATH: process.env.PATH, HOME: config.dataDir, LANG: process.env.LANG, TZ: process.env.TZ };
   await execFileAsync(binaryPath, ['fmt', '--overwrite', configPath], { env: caddyEnv });
   const validation = await execFileAsync(
     binaryPath,
@@ -194,7 +205,7 @@ export async function applyCaddyConfig({ domain, email, enabled = true }) {
     {
       detached: true,
       stdio: ['ignore', out, out],
-      env: { ...process.env, HOME: config.dataDir },
+      env: caddyEnv,
     },
   );
   child.unref();

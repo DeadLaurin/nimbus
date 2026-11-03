@@ -434,7 +434,8 @@ export function UploadDialog({
             id="upload-password"
             type="password"
             autoComplete="new-password"
-            placeholder="Protect the link"
+            minLength={8}
+            placeholder="At least 8 characters"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             disabled={busy}

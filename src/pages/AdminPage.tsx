@@ -101,7 +101,7 @@ export function AdminPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '0.5.1'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '0.6.0'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner
@@ -2079,6 +2079,7 @@ function SiteSettingsTab({
     updateBranch: 'main',
     updateRemote: 'origin',
     chunkSizeMb: '4',
+    blockedFileTypes: '',
     publicUploads: false,
     publicUploadMb: '100',
     publicQuotaMb: '10240',
@@ -2111,6 +2112,7 @@ function SiteSettingsTab({
           updateBranch: s.update_branch || 'main',
           updateRemote: s.update_remote || 'origin',
           chunkSizeMb: String(Math.max(1, Math.round(Number(s.chunk_size_bytes || 4194304) / 1024 / 1024))),
+          blockedFileTypes: s.blocked_file_types || '',
           publicUploads: s.public_uploads === '1',
           publicUploadMb: String(Math.round(Number(s.public_max_upload_bytes || result.environment.maxUploadBytes || 0) / 1024 / 1024)),
           publicQuotaMb: String(Math.round(Number(s.public_quota_bytes || result.environment.storageQuotaBytes || 0) / 1024 / 1024)),
@@ -2147,6 +2149,7 @@ function SiteSettingsTab({
         update_branch: form.updateBranch,
         update_remote: form.updateRemote,
         chunk_size_bytes: Math.round(Number(form.chunkSizeMb) * 1024 * 1024),
+        blocked_file_types: form.blockedFileTypes,
         public_uploads: form.publicUploads,
         public_max_upload_bytes: Math.round(Number(form.publicUploadMb) * 1024 * 1024),
         public_quota_bytes: Math.round(Number(form.publicQuotaMb) * 1024 * 1024),
@@ -2199,6 +2202,12 @@ function SiteSettingsTab({
           <Field label="Chunk size (MB)" id="chunk-size" hint="1–64 MB">
             <Input id="chunk-size" type="number" min={1} max={64} value={form.chunkSizeMb} onChange={(event) => set('chunkSizeMb', event.target.value)} />
           </Field>
+          <div className="sm:col-span-2">
+            <Field label="Blocked file types" id="blocked-types" hint="comma-separated extensions or MIME types">
+              <Input id="blocked-types" value={form.blockedFileTypes} onChange={(event) => set('blockedFileTypes', event.target.value)} placeholder="exe, bat, sh, application/x-msdownload" />
+            </Field>
+            <p className="mt-1 text-[10px] text-muted-foreground">Extensions match case-insensitively; MIME entries can use exact values or prefixes such as image/*. Existing files are unaffected.</p>
+          </div>
         </div>
       </section>
 

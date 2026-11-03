@@ -149,6 +149,13 @@ invitePublicRouter.post('/:code/register', (req, res) => {
   const now = nowIso();
   db.exec('BEGIN IMMEDIATE');
   try {
+    const maxUsers = Number(getSettings().max_users || 0);
+    const totalUsers = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count || 0);
+    if (maxUsers > 0 && totalUsers >= maxUsers) {
+      db.exec('ROLLBACK');
+      res.status(409).json({ error: 'this instance has reached its account limit' });
+      return;
+    }
     const consumed = db
       .prepare(
         `UPDATE invites SET uses = uses + 1 WHERE id = ?

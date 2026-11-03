@@ -395,6 +395,12 @@ function NimbusApp() {
     notify({ title: 'Short link created', description: result.link.shortUrl });
   }
 
+  async function updateFolderVisibility(folder: Folder, isPublic: boolean) {
+    const result = await api.patch<{ folder: Folder }>(`/api/folders/${folder.id}`, { isPublic });
+    setFolders((current) => current.map((item) => (item.id === folder.id ? result.folder : item)));
+    notify({ title: isPublic ? 'Folder is public' : 'Folder is private', description: folder.name });
+  }
+
   async function createFolder(name: string, color: string) {
     const result = await api.post<{ folder: Folder }>('/api/folders', { name, color });
     setFolders((current) => [...current, result.folder]);
@@ -690,6 +696,7 @@ function NimbusApp() {
             onChangePassword={changePassword}
             onCreateFolder={createFolder}
             onDeleteFolder={(folderItem) => setConfirmTarget({ kind: 'folder', item: folderItem })}
+            onUpdateFolder={updateFolderVisibility}
             onUpdatePreferences={updatePreferences}
             onOpenAdmin={() => navigate('admin')}
             apiBaseUrl={bootstrap?.siteUrl || window.location.origin}
@@ -719,7 +726,7 @@ function NimbusApp() {
         ) : null}
       </div>
 
-      <Footer version={bootstrap?.version || '0.5.1'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
+      <Footer version={bootstrap?.version || '0.6.0'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
 
       <UploadDialog
         open={uploadOpen}

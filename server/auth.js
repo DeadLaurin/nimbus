@@ -31,6 +31,8 @@ import {
 
 const authLog = logger.child('auth');
 const loginAttempts = new Map();
+const twoFactorAttempts = new Map();
+const DUMMY_PASSWORD_HASH = hashPassword('nimbus-timing-placeholder');
 
 function decodeCookie(value) {
   try {
@@ -60,6 +62,10 @@ function clientIp(req) {
 
 function lockdownActive() {
   return getSetting('lockdown') === '1';
+}
+
+function secureCookies() {
+  return config.secureCookies || String(config.publicUrl || getSetting('site_url', '')).startsWith('https://');
 }
 
 export function siteOrigin(req) {
@@ -121,6 +127,14 @@ export function attachAuth(req, _res, next) {
   next();
 }
 
+export function requireSession(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: 'authentication required' });
+  if (req.authType !== 'session') {
+    return res.status(403).json({ error: 'this action requires a browser session' });
+  }
+  next();
+}
+
 export function requireAuth(req, res, next) {
   if (!req.user) {
     res.status(401).json({ error: 'authentication required' });
@@ -130,6 +144,10 @@ export function requireAuth(req, res, next) {
 }
 
 export function requireAdmin(req, res, next) {
+  if (req.authType === 'token') {
+    res.status(403).json({ error: 'admin actions require a browser session' });
+    return;
+  }
   if (!req.user) {
     res.status(401).json({ error: 'authentication required' });
     return;
@@ -167,13 +185,13 @@ export function sessionCookie(res, sessionId) {
   res.cookie(config.sessionCookie, sessionId, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: config.secureCookies,
+    secure: secureCookies(),
     path: '/',
     maxAge: config.sessionTtlMs,
   });
 }
 
-function loginAllowed(key) {
+function loginAllowed(key, max = 20) {
   const now = Date.now();
   const record = loginAttempts.get(key);
   if (!record || now - record.started > 15 * 60 * 1000) {
@@ -181,11 +199,26 @@ function loginAllowed(key) {
     return true;
   }
   record.count += 1;
-  return record.count <= 20;
+  return record.count <= max;
 }
 
 function clearLoginAttempts(key) {
   loginAttempts.delete(key);
+}
+
+function twoFactorAllowed(userId) {
+  const now = Date.now();
+  const record = twoFactorAttempts.get(userId);
+  if (!record || now - record.started > 15 * 60 * 1000) {
+    twoFactorAttempts.set(userId, { count: 1, started: now });
+    return true;
+  }
+  record.count += 1;
+  return record.count <= 10;
+}
+
+function clearTwoFactorAttempts(userId) {
+  twoFactorAttempts.delete(userId);
 }
 
 function normalizeUsername(value) {
@@ -222,6 +255,12 @@ export function cleanupAuthChallenges() {
   const now = Date.now();
   db.prepare('DELETE FROM login_challenges WHERE expires_at <= ?').run(now);
   db.prepare('DELETE FROM webauthn_challenges WHERE expires_at <= ?').run(now);
+  for (const [key, record] of loginAttempts) {
+    if (now - record.started > 15 * 60 * 1000) loginAttempts.delete(key);
+  }
+  for (const [key, record] of twoFactorAttempts) {
+    if (now - record.started > 15 * 60 * 1000) twoFactorAttempts.delete(key);
+  }
 }
 
 export const authRouter = Router();
@@ -230,7 +269,9 @@ authRouter.post('/login', (req, res) => {
   const username = normalizeUsername(req.body?.username);
   const password = String(req.body?.password || '');
   const attemptKey = `${clientIp(req)}:${username}`;
-  if (!loginAllowed(attemptKey)) {
+  const ipKey = `ip:${clientIp(req)}`;
+  const accountKey = `account:${username}`;
+  if (!loginAllowed(attemptKey, 20) || !loginAllowed(ipKey, 100) || !loginAllowed(accountKey, 20)) {
     authLog.warn('login rate limited', { username, ip: clientIp(req) });
     res.status(429).json({ error: 'too many attempts, try again later' });
     return;
@@ -240,7 +281,8 @@ authRouter.post('/login', (req, res) => {
     return;
   }
   const user = db.prepare('SELECT * FROM users WHERE lower(username) = ?').get(username);
-  if (!user || !verifyPassword(password, user.password_hash)) {
+  const passwordValid = verifyPassword(password, user?.password_hash || DUMMY_PASSWORD_HASH);
+  if (!user || !passwordValid) {
     authLog.warn('login rejected', { username, ip: clientIp(req) });
     res.status(401).json({ error: 'invalid username or password' });
     return;
@@ -260,9 +302,11 @@ authRouter.post('/login', (req, res) => {
     });
     return;
   }
-  clearLoginAttempts(attemptKey);
-
   if (user.two_factor_enabled) {
+    if (!twoFactorAllowed(user.id)) {
+      res.status(429).json({ error: 'too many two-factor attempts, try again later' });
+      return;
+    }
     const challengeId = randomId(24);
     db.prepare(
       'INSERT INTO login_challenges (id, user_id, expires_at, attempts, created_at) VALUES (?, ?, ?, 0, ?)',
@@ -276,6 +320,8 @@ authRouter.post('/login', (req, res) => {
     });
     return;
   }
+  clearLoginAttempts(attemptKey);
+  clearLoginAttempts(accountKey);
   loginUser(req, res, user);
 });
 
@@ -317,6 +363,11 @@ authRouter.post('/2fa/verify', (req, res) => {
   }
 
   if (!verified) {
+    if (!twoFactorAllowed(user.id)) {
+      db.prepare('DELETE FROM login_challenges WHERE id = ?').run(challenge.id);
+      res.status(429).json({ error: 'too many two-factor attempts, sign in again later' });
+      return;
+    }
     db.prepare('UPDATE login_challenges SET attempts = attempts + 1 WHERE id = ?').run(challenge.id);
     authLog.warn('two-factor verification failed', {
       userId: user.id,
@@ -328,6 +379,8 @@ authRouter.post('/2fa/verify', (req, res) => {
 
   db.prepare('DELETE FROM login_challenges WHERE id = ?').run(challenge.id);
   clearLoginAttempts(`${clientIp(req)}:${user.username.toLowerCase()}`);
+  clearLoginAttempts(`account:${user.username.toLowerCase()}`);
+  clearTwoFactorAttempts(user.id);
   loginUser(req, res, user);
 });
 
@@ -347,7 +400,7 @@ authRouter.get('/me', (req, res) => {
   res.json({ user: publicUser(req.user), authType: req.authType });
 });
 
-authRouter.post('/password', requireAuth, (req, res) => {
+authRouter.post('/password', requireSession, (req, res) => {
   const currentPassword = String(req.body?.currentPassword || '');
   const newPassword = String(req.body?.newPassword || '');
   if (newPassword.length < 8) {
@@ -364,6 +417,8 @@ authRouter.post('/password', requireAuth, (req, res) => {
   ).run(hashPassword(newPassword), nowIso(), user.id);
   const cookies = parseCookies(req.headers.cookie);
   deleteUserSessions(user.id, cookies[config.sessionCookie]);
+  db.prepare('DELETE FROM api_tokens WHERE user_id = ?').run(user.id);
+  db.prepare('DELETE FROM passkeys WHERE user_id = ?').run(user.id);
   authLog.info('password changed', { userId: user.id });
   res.json({ ok: true });
 });
@@ -392,7 +447,7 @@ authRouter.get('/security', requireAuth, (req, res) => {
   });
 });
 
-authRouter.post('/2fa/setup', requireAuth, async (req, res, next) => {
+authRouter.post('/2fa/setup', requireSession, async (req, res, next) => {
   try {
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
     if (user.two_factor_enabled) {
@@ -421,7 +476,7 @@ authRouter.post('/2fa/setup', requireAuth, async (req, res, next) => {
   }
 });
 
-authRouter.post('/2fa/enable', requireAuth, (req, res) => {
+authRouter.post('/2fa/enable', requireSession, (req, res) => {
   const code = String(req.body?.code || '');
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
   if (!user.two_factor_secret) {
@@ -448,7 +503,7 @@ authRouter.post('/2fa/enable', requireAuth, (req, res) => {
   res.json({ ok: true, recoveryCodes: codes });
 });
 
-authRouter.post('/2fa/disable', requireAuth, (req, res) => {
+authRouter.post('/2fa/disable', requireSession, (req, res) => {
   const password = String(req.body?.password || '');
   const code = String(req.body?.code || '');
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
@@ -490,7 +545,7 @@ authRouter.get('/passkeys', requireAuth, (req, res) => {
   });
 });
 
-authRouter.post('/passkeys/options', requireAuth, async (req, res, next) => {
+authRouter.post('/passkeys/options', requireSession, async (req, res, next) => {
   try {
     const { rpID } = rpInfo(req);
     const existing = db.prepare('SELECT * FROM passkeys WHERE user_id = ?').all(req.user.id);
@@ -527,7 +582,7 @@ authRouter.post('/passkeys/options', requireAuth, async (req, res, next) => {
   }
 });
 
-authRouter.post('/passkeys/verify', requireAuth, async (req, res, next) => {
+authRouter.post('/passkeys/verify', requireSession, async (req, res, next) => {
   try {
     const challengeId = String(req.body?.challengeId || '');
     const challenge = db
@@ -543,7 +598,7 @@ authRouter.post('/passkeys/verify', requireAuth, async (req, res, next) => {
       expectedChallenge: challenge.challenge,
       expectedOrigin: origin,
       expectedRPID: rpID,
-      requireUserVerification: false,
+      requireUserVerification: true,
     });
     if (!verification.verified || !verification.registrationInfo) {
       res.status(400).json({ error: 'passkey registration could not be verified' });
@@ -572,7 +627,7 @@ authRouter.post('/passkeys/verify', requireAuth, async (req, res, next) => {
   }
 });
 
-authRouter.delete('/passkeys/:id', requireAuth, (req, res) => {
+authRouter.delete('/passkeys/:id', requireSession, (req, res) => {
   const result = db
     .prepare('DELETE FROM passkeys WHERE id = ? AND user_id = ?')
     .run(req.params.id, req.user.id);
@@ -643,7 +698,7 @@ authRouter.post('/passkeys/authenticate/verify', async (req, res, next) => {
         counter: Number(passkey.counter || 0),
         transports: passkey.transports ? JSON.parse(passkey.transports) : undefined,
       },
-      requireUserVerification: false,
+      requireUserVerification: true,
     });
     if (!verification.verified) {
       res.status(401).json({ error: 'passkey could not be verified' });

@@ -87,7 +87,7 @@ Requirements:
 - The working tree is clean.
 - The service user can `git fetch`, run `npm ci`, and write `dist/`.
 - Git has credentials for the private repository. Prefer `NIMBUS_GITHUB_TOKEN`
-  (contents read/write) so no token is written to `.git/config`.
+  (contents read-only is sufficient) so no token is written to `.git/config`.
 - A process manager restarts Nimbus after exit.
 
 Recommended `NIMBUS_UPDATE_RESTART_CMD`:

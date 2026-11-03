@@ -8,6 +8,7 @@ import { config } from './config.js';
 import { db, getSettings, nowIso, setSetting, setupRequired } from './db.js';
 import { requireAdmin } from './auth.js';
 import { logger } from './logger.js';
+import { recordAudit } from './audit.js';
 
 const backupLog = logger.child('backups');
 let backupRunning = false;
@@ -69,6 +70,9 @@ export async function createBackup({ label = 'manual' } = {}) {
       DELETE FROM sessions;
       DELETE FROM login_challenges;
       DELETE FROM webauthn_challenges;
+      DELETE FROM recovery_codes;
+      DELETE FROM invites;
+      UPDATE users SET two_factor_enabled = 0, two_factor_secret = NULL;
     `);
     snapshotDb.close();
 
@@ -89,7 +93,7 @@ export async function createBackup({ label = 'manual' } = {}) {
       bytes: Number(counts.bytes || 0),
       users: Number(users.count || 0),
       includes: ['nimbus.db', 'uploads/', 'thumbnails/', 'avatars/'],
-      warning: 'Restore while Nimbus is stopped. Sessions are intentionally omitted.',
+      warning: 'Restore while Nimbus is stopped. Sessions, 2FA secrets, recovery codes, and invites are omitted.',
     };
     await fsp.writeFile(path.join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2));
     await tar.create(
@@ -160,6 +164,9 @@ export async function createUserBackup(userId, { label = 'user' } = {}) {
       'DELETE FROM sessions',
       'DELETE FROM login_challenges',
       'DELETE FROM webauthn_challenges',
+      'DELETE FROM recovery_codes',
+      'DELETE FROM invites',
+      'UPDATE users SET two_factor_enabled = 0, two_factor_secret = NULL',
       'DELETE FROM users WHERE id <> ?',
       'DELETE FROM folders WHERE user_id <> ?',
       'DELETE FROM files WHERE user_id <> ?',
@@ -214,7 +221,7 @@ export async function createUserBackup(userId, { label = 'user' } = {}) {
       bytes: Number(totals.bytes || 0),
       users: 1,
       includes: ['nimbus.db', 'uploads/', 'thumbnails/', 'avatars/'],
-      warning: 'User-scoped snapshot. Restore manually while Nimbus is stopped.',
+      warning: 'User-scoped snapshot. Restore manually while Nimbus is stopped. 2FA secrets, recovery codes, and invites are omitted.',
     };
     await fsp.writeFile(path.join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2));
     await tar.create(
@@ -327,6 +334,15 @@ backupRouter.get('/:name/download', (req, res) => {
     res.status(404).json({ error: 'backup not found' });
     return;
   }
+  recordAudit({
+    userId: req.user.id,
+    username: req.user.username,
+    action: 'backup.download',
+    targetType: 'backup',
+    targetId: req.params.name,
+    ip: req.ip,
+    userAgent: req.headers['user-agent'] || null,
+  });
   res.download(file, req.params.name, { dotfiles: 'allow' });
 });
 

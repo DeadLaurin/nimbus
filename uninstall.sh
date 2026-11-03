@@ -64,6 +64,21 @@ if [[ "$MODE" != "docker" && "$MODE" != "systemd" ]]; then
   exit 2
 fi
 
+RESOLVED_DIR="$(readlink -m "$INSTALL_DIR")"
+if [[ -L "$INSTALL_DIR" ]]; then
+  echo "Refusing symlinked install directory: $INSTALL_DIR" >&2
+  exit 1
+fi
+case "$RESOLVED_DIR" in
+  /opt/*|/srv/*|/var/lib/*|/home/*) ;;
+  *) echo "Refusing to uninstall outside /opt, /srv, /var/lib, or /home: $RESOLVED_DIR" >&2; exit 1 ;;
+esac
+if [[ -e "$RESOLVED_DIR" && ! -f "$RESOLVED_DIR/package.json" ]]; then
+  echo "Refusing to remove a directory that is not a Nimbus install: $RESOLVED_DIR" >&2
+  exit 1
+fi
+INSTALL_DIR="$RESOLVED_DIR"
+
 if [[ "$YES" -ne 1 ]]; then
   if [[ ! -t 0 ]]; then
     echo "Refusing to prompt without a terminal. Pass --yes to continue." >&2

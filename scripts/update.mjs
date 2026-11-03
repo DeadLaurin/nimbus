@@ -10,6 +10,13 @@ const remote = process.env.NIMBUS_UPDATE_REMOTE || 'origin';
 const branch = process.env.NIMBUS_UPDATE_BRANCH || 'main';
 const restartCommand = process.env.NIMBUS_UPDATE_RESTART_CMD || '';
 const port = Number(process.env.PORT || 3000);
+const githubToken = process.env.NIMBUS_GITHUB_TOKEN || '';
+const safeEnv = { ...process.env };
+delete safeEnv.NIMBUS_GITHUB_TOKEN;
+delete safeEnv.NIMBUS_SECRET;
+delete safeEnv.GIT_CONFIG_COUNT;
+delete safeEnv.GIT_CONFIG_KEY_0;
+delete safeEnv.GIT_CONFIG_VALUE_0;
 
 function log(message) {
   // The server redirects this process's stdio to the job log, so console output
@@ -32,7 +39,7 @@ function writeJob(patch) {
 }
 
 function gitAuthEnv() {
-  const token = process.env.NIMBUS_GITHUB_TOKEN || '';
+  const token = githubToken;
   if (!token) return {};
   const header = `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
   return {
@@ -45,10 +52,12 @@ function gitAuthEnv() {
 function run(command, args, extraEnv = {}) {
   return new Promise((resolve, reject) => {
     log(`$ ${command} ${args.join(' ')}`);
+    const env = { ...safeEnv, ...extraEnv };
+    if (command === 'git') Object.assign(env, gitAuthEnv());
     const child = spawn(command, args, {
       cwd: root,
       stdio: 'inherit',
-      env: { ...process.env, ...gitAuthEnv(), ...extraEnv },
+      env,
     });
     child.on('error', reject);
     child.on('exit', (code) => {
@@ -91,7 +100,7 @@ async function restart() {
   writeJob({ status: 'restarting', step: 'restarting server', updatedAt: new Date().toISOString() });
   log('build complete; restarting Nimbus');
   if (restartCommand) {
-    log(`running restart command: ${restartCommand}`);
+    log('running configured restart command');
     const child = spawn('/bin/sh', ['-c', restartCommand], {
       cwd: root,
       detached: true,

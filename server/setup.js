@@ -38,7 +38,7 @@ setupRouter.get('/status', (req, res) => {
   });
 });
 
-setupRouter.post('/', async (req, res) => {
+setupRouter.post('/', async (req, res, next) => {
   if (!setupRequired()) {
     res.status(409).json({ error: 'Nimbus is already configured' });
     return;
@@ -86,31 +86,44 @@ setupRouter.post('/', async (req, res) => {
       created_at, updated_at
     ) VALUES (?, ?, ?, 'admin', 'active', ?, ?, ?, ?, ?, 0, ?, ?)`,
   );
-  insert.run(
-    userId,
-    username,
-    hashPassword(password),
-    email || null,
-    displayName || null,
-    Number(defaults.default_quota_bytes || config.storageQuotaBytes),
-    Number(defaults.default_max_upload_bytes || config.maxUploadBytes),
-    Number(defaults.default_file_limit || config.defaultFileLimit),
-    nowIso(),
-    nowIso(),
-  );
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (!setupRequired()) {
+      db.exec('ROLLBACK');
+      res.status(409).json({ error: 'Nimbus is already configured' });
+      return;
+    }
+    insert.run(
+      userId,
+      username,
+      hashPassword(password),
+      email || null,
+      displayName || null,
+      Number(defaults.default_quota_bytes || config.storageQuotaBytes),
+      Number(defaults.default_max_upload_bytes || config.maxUploadBytes),
+      Number(defaults.default_file_limit || config.defaultFileLimit),
+      nowIso(),
+      nowIso(),
+    );
 
-  setSettings({
-    site_name: siteName,
-    site_url: siteUrl || '',
-    caddy_mode: caddyMode,
-    caddy_enabled: caddyMode === 'managed' ? '1' : '0',
-    caddy_domain: caddyDomain,
-    caddy_email: caddyEmail,
-    max_users: defaults.max_users || String(config.maxUsers),
-    default_quota_bytes: defaults.default_quota_bytes || String(config.storageQuotaBytes),
-    default_max_upload_bytes: defaults.default_max_upload_bytes || String(config.maxUploadBytes),
-    default_file_limit: defaults.default_file_limit || String(config.defaultFileLimit),
-  });
+    setSettings({
+      site_name: siteName,
+      site_url: siteUrl || '',
+      caddy_mode: caddyMode,
+      caddy_enabled: caddyMode === 'managed' ? '1' : '0',
+      caddy_domain: caddyDomain,
+      caddy_email: caddyEmail,
+      max_users: defaults.max_users || String(config.maxUsers),
+      default_quota_bytes: defaults.default_quota_bytes || String(config.storageQuotaBytes),
+      default_max_upload_bytes: defaults.default_max_upload_bytes || String(config.maxUploadBytes),
+      default_file_limit: defaults.default_file_limit || String(config.defaultFileLimit),
+    });
+    db.exec('COMMIT');
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch {}
+    next(error);
+    return;
+  }
 
   const sessionId = createSession(userId, req.headers['user-agent'], req.ip || '');
   res.cookie(config.sessionCookie, sessionId, {

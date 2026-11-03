@@ -75,6 +75,7 @@ db.exec(`
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     color TEXT NOT NULL DEFAULT 'amber',
+    is_public INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   );
 
@@ -235,6 +236,7 @@ db.exec(`
 `);
 
 // Upgrade databases created by the 0.1 prototype.
+if (tableExists('folders')) ensureColumn('folders', 'is_public INTEGER NOT NULL DEFAULT 0');
 if (tableExists('users')) {
   ensureColumn('users', 'role TEXT NOT NULL DEFAULT \'user\'');
   ensureColumn('users', 'status TEXT NOT NULL DEFAULT \'active\'');
@@ -259,6 +261,7 @@ if (tableExists('users')) {
   }
 }
 if (tableExists('sessions')) ensureColumn('sessions', 'ip TEXT');
+if (tableExists('folders')) ensureColumn('folders', 'is_public INTEGER NOT NULL DEFAULT 0');
 if (tableExists('users')) {
   ensureColumn('users', 'avatar TEXT');
   ensureColumn('users', 'avatar_updated_at TEXT');
@@ -299,6 +302,7 @@ const SETTINGS_DEFAULTS = {
   invites_enabled: '1',
   preview_pages: '1',
   chunk_size_bytes: String(config.chunkSize),
+  blocked_file_types: '',
 };
 
 export function getSetting(key, fallback = undefined) {

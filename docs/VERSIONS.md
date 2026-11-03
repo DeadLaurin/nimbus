@@ -13,6 +13,7 @@ small, independently reviewable subversions on `main`.
 | 0.4.1 | Avatar backups/cleanup, admin avatars, final documentation pass | `fix: complete avatar lifecycle and pre-1.0 docs` |
 | 0.5.0 | Branded previews, upload defaults, charts, per-user backups, admin library default | `feat: add upload defaults, statistics, and user backups` |
 | 0.5.1 | Admin-configurable chunk size setting | `feat(admin): expose chunk size setting` |
+| 0.6.0 | Folder privacy/public galleries, upload blacklist, line charts, security audit | `feat: add folder visibility and upload policy controls` |
 
 ## 1.0 preparation
 

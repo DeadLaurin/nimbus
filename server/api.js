@@ -11,9 +11,9 @@ import {
   publicUser,
   setupRequired,
 } from './db.js';
-import { requireAuth, requireUploadAuth } from './auth.js';
-import { deleteFileRecord } from './uploads.js';
-import { isTruthyHeader, parseDeletesAt, parseInteger, safeOriginalName, serializeFile, shortLinkUrl } from './utils.js';
+import { requireAuth, requireSession, requireUploadAuth } from './auth.js';
+import { assertAllowedUploadType, deleteFileRecord } from './uploads.js';
+import { extensionOf, isTruthyHeader, parseDeletesAt, parseInteger, safeOriginalName, serializeFile, shortLinkUrl } from './utils.js';
 import { publicBaseUrl } from './site.js';
 import { hashPassword, randomId, randomToken, sha256, shortCode } from './security.js';
 import { logger } from './logger.js';
@@ -338,6 +338,12 @@ apiRouter.patch('/files/:id', requireAuth, (req, res) => {
       res.status(400).json({ error: 'original name cannot be empty' });
       return;
     }
+    try {
+      assertAllowedUploadType(name, row.mime, extensionOf(name));
+    } catch (error) {
+      res.status(error.status || 415).json({ error: error.message });
+      return;
+    }
     patch.original_name = name;
   }
   if ('maxViews' in (req.body || {})) {
@@ -365,6 +371,10 @@ apiRouter.patch('/files/:id', requireAuth, (req, res) => {
   }
   if ('password' in (req.body || {})) {
     const password = String(req.body.password || '');
+    if (password && password.length < 8) {
+      res.status(400).json({ error: 'file passwords must be at least 8 characters' });
+      return;
+    }
     if (password) {
       patch.password_hash = hashPassword(password);
       patch.protected = 1;
@@ -449,6 +459,8 @@ apiRouter.get('/folders', requireAuth, (req, res) => {
       color: row.color,
       files: Number(row.file_count || 0),
       bytes: Number(row.bytes || 0),
+      isPublic: Boolean(row.is_public),
+      publicUrl: row.is_public ? `${publicBaseUrl(req)}/f/${encodeURIComponent(row.id)}` : null,
       createdAt: row.created_at,
     })),
   });
@@ -473,7 +485,40 @@ apiRouter.post('/folders', requireAuth, (req, res) => {
   db.prepare(
     'INSERT INTO folders (id, user_id, name, color, created_at) VALUES (?, ?, ?, ?, ?)',
   ).run(id, req.user.id, name, color, nowIso());
-  res.status(201).json({ folder: { id, name, color, files: 0, bytes: 0, createdAt: nowIso() } });
+  res.status(201).json({ folder: { id, name, color, files: 0, bytes: 0, isPublic: false, publicUrl: null, createdAt: nowIso() } });
+});
+
+apiRouter.patch('/folders/:id', requireAuth, (req, res) => {
+  const row = db.prepare('SELECT * FROM folders WHERE id = ?').get(req.params.id);
+  if (!row || (row.user_id !== req.user.id && !isAdmin(req))) {
+    res.status(404).json({ error: 'folder not found' });
+    return;
+  }
+  if (!('isPublic' in (req.body || {}))) {
+    res.status(400).json({ error: 'isPublic is required' });
+    return;
+  }
+  const isPublic = req.body.isPublic === true || req.body.isPublic === 1 || req.body.isPublic === 'true' ? 1 : 0;
+  db.prepare('UPDATE folders SET is_public = ? WHERE id = ?').run(isPublic, row.id);
+  const usage = db
+    .prepare(
+      `SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM files
+       WHERE folder_id = ? AND (expires_at IS NULL OR expires_at > ?)`,
+    )
+    .get(row.id, nowIso());
+  apiLog.info('folder visibility changed', { actorId: req.user.id, folderId: row.id, isPublic });
+  res.json({
+    folder: {
+      id: row.id,
+      name: row.name,
+      color: row.color,
+      files: Number(usage.files || 0),
+      bytes: Number(usage.bytes || 0),
+      isPublic: Boolean(isPublic),
+      publicUrl: isPublic ? `${publicBaseUrl(req)}/f/${encodeURIComponent(row.id)}` : null,
+      createdAt: row.created_at,
+    },
+  });
 });
 
 apiRouter.delete('/folders/:id', requireAuth, (req, res) => {
@@ -487,7 +532,7 @@ apiRouter.delete('/folders/:id', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
-apiRouter.get('/tokens', requireAuth, (req, res) => {
+apiRouter.get('/tokens', requireSession, (req, res) => {
   const rows = db
     .prepare(
       `SELECT id, name, prefix, created_at, last_used_at FROM api_tokens
@@ -505,7 +550,7 @@ apiRouter.get('/tokens', requireAuth, (req, res) => {
   });
 });
 
-apiRouter.post('/tokens', requireAuth, (req, res) => {
+apiRouter.post('/tokens', requireSession, (req, res) => {
   const name = String(req.body?.name || '').trim().slice(0, 48);
   if (!name) {
     res.status(400).json({ error: 'token name is required' });
@@ -529,7 +574,7 @@ apiRouter.post('/tokens', requireAuth, (req, res) => {
   });
 });
 
-apiRouter.delete('/tokens/:id', requireAuth, (req, res) => {
+apiRouter.delete('/tokens/:id', requireSession, (req, res) => {
   const result = db
     .prepare('DELETE FROM api_tokens WHERE id = ? AND user_id = ?')
     .run(req.params.id, req.user.id);
@@ -604,7 +649,13 @@ function createShortLink(req, res) {
 }
 
 apiRouter.post('/short-links', requireAuth, createShortLink);
-apiRouter.post('/shorten', requireUploadAuth, createShortLink);
+apiRouter.post('/shorten', requireUploadAuth, (req, res, next) => {
+  if (req.publicUpload) {
+    res.status(403).json({ error: 'short links require an account' });
+    return;
+  }
+  next();
+}, createShortLink);
 
 apiRouter.delete('/short-links/:id', requireAuth, (req, res) => {
   const row = db.prepare('SELECT * FROM short_links WHERE id = ?').get(req.params.id);
@@ -734,7 +785,7 @@ apiRouter.get('/reports', requireAuth, (req, res) => {
   });
 });
 
-apiRouter.patch('/profile', requireAuth, (req, res) => {
+apiRouter.patch('/profile', requireSession, (req, res) => {
   const username = String(req.body?.username || '').trim().slice(0, 32);
   if (!/^[a-zA-Z0-9._-]{3,32}$/.test(username)) {
     res.status(400).json({ error: 'username must be 3-32 characters' });

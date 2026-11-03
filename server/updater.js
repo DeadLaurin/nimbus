@@ -25,6 +25,15 @@ function gitAuthEnv() {
   };
 }
 
+export function validateUpdateRefs(remote, branch) {
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(String(remote || '')) || String(remote).startsWith('-')) {
+    throw new Error('update remote must be a configured remote name');
+  }
+  if (!/^[A-Za-z0-9._/-]{1,200}$/.test(String(branch || '')) || String(branch).startsWith('-') || String(branch).includes('..')) {
+    throw new Error('update branch is invalid');
+  }
+}
+
 async function git(args, options = {}) {
   return execFileAsync('git', args, {
     cwd: config.root,
@@ -81,6 +90,7 @@ export async function getUpdateStatus() {
   };
   if (!status.supported) return status;
   try {
+    validateUpdateRefs(status.remote, status.branch);
     const [commit, branchName, porcelain, remoteUrl] = await Promise.all([
       git(['rev-parse', '--short', 'HEAD']),
       git(['rev-parse', '--abbrev-ref', 'HEAD']),
@@ -90,7 +100,7 @@ export async function getUpdateStatus() {
     status.commit = commit.stdout.trim();
     status.branchName = branchName.stdout.trim();
     status.dirty = Boolean(porcelain.stdout.trim());
-    status.remoteUrl = remoteUrl.stdout.trim() || null;
+    status.remoteUrl = remoteUrl.stdout.trim().replace(/\/\/[^/@]+@/, '//***@') || null;
     if (job?.checkedAt) {
       const completed = job.status === 'success';
       status.behind = completed ? 0 : job.behind;
@@ -112,6 +122,7 @@ export async function checkForUpdate() {
     error.status = 400;
     throw error;
   }
+  validateUpdateRefs(status.remote, status.branch);
   const remoteRef = `${status.remote}/${status.branch}`;
   await git(['fetch', status.remote, status.branch, '--prune'], { timeout: 60_000 });
   const [behind, ahead, latest] = await Promise.all([
@@ -215,7 +226,11 @@ export async function startUpdate() {
     detached: true,
     stdio: ['ignore', out, out],
     env: {
-      ...process.env,
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      NODE_ENV: process.env.NODE_ENV,
+      PORT: process.env.PORT,
+      NIMBUS_GITHUB_TOKEN: config.githubToken,
       NIMBUS_UPDATE_JOB_FILE: jobFile,
       NIMBUS_UPDATE_LOG: jobLog,
       NIMBUS_UPDATE_PARENT_PID: String(process.pid),

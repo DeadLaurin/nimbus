@@ -70,6 +70,7 @@ export function SettingsPage({
   onChangePassword,
   onCreateFolder,
   onDeleteFolder,
+  onUpdateFolder,
   onUpdatePreferences,
   onOpenAdmin,
   apiBaseUrl,
@@ -90,6 +91,7 @@ export function SettingsPage({
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onCreateFolder: (name: string, color: string) => Promise<void>;
   onDeleteFolder: (folder: Folder) => void;
+  onUpdateFolder: (folder: Folder, isPublic: boolean) => Promise<void>;
   onUpdatePreferences: (preferences: Partial<UserPreferences>) => Promise<UserPreferences>;
   onOpenAdmin: () => void;
   apiBaseUrl: string;
@@ -992,6 +994,15 @@ export function SettingsPage({
                         {folder.files} file{folder.files === 1 ? '' : 's'} · {formatBytes(folder.bytes)}
                       </p>
                     </div>
+                    <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                      <Switch
+                        checked={folder.isPublic}
+                        onCheckedChange={(value) => void onUpdateFolder(folder, value)}
+                        label={`Make ${folder.name} public`}
+                      />
+                      Public
+                    </label>
+                    {folder.publicUrl ? <CopyButton value={folder.publicUrl} label="Copy public folder link" /> : null}
                     <Button
                       type="button"
                       variant="ghost"

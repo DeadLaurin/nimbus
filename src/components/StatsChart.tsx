@@ -4,37 +4,48 @@ import { cn, formatBytes } from '../lib/utils';
 type Point = Pick<StatsPoint, 'day' | 'label' | 'count' | 'views' | 'bytes'> &
   Partial<Pick<AdminStatsPoint, 'bandwidth'>>;
 
-function Bars({
+function LineGraph({
+  id,
   values,
   color,
   labels,
   format,
 }: {
+  id: string;
   values: number[];
   color: string;
   labels: string[];
   format: (value: number) => string;
 }) {
   const max = Math.max(1, ...values);
+  const points = values.map((value, index) => {
+    const x = values.length === 1 ? 50 : (index / (values.length - 1)) * 100;
+    const y = 54 - (value / max) * 46;
+    return { x, y, value };
+  });
+  const polyline = points.map((point) => `${point.x},${point.y}`).join(' ');
+  const area = `M0,58 L${points.map((point) => `${point.x},${point.y}`).join(' L')} L100,58 Z`;
+  const gradientId = `chart-line-${id.replace(/[^a-z0-9]/gi, '-')}`;
   return (
     <div className="mt-3">
-      <div className="flex h-28 items-end gap-1.5" role="img" aria-label="Seven day chart">
-        {values.map((value, index) => (
-          <div key={index} className="group flex h-full flex-1 flex-col justify-end" title={`${labels[index]}: ${format(value)}`}>
-            <span className="mb-1 text-center text-[9px] font-semibold tabular-nums text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
-              {format(value)}
-            </span>
-            <div
-              className="w-full rounded-t-[4px] transition-all"
-              style={{
-                height: `${Math.max(value > 0 ? 5 : 1, (value / max) * 100)}%`,
-                background: value > 0 ? color : 'var(--secondary)',
-                opacity: value > 0 ? 0.9 : 0.35,
-              }}
-            />
-          </div>
+      <svg viewBox="0 0 100 60" preserveAspectRatio="none" className="h-28 w-full overflow-visible" role="img" aria-label="Seven day trend">
+        <defs>
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={color} stopOpacity="0.32" />
+            <stop offset="100%" stopColor={color} stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {[14, 28, 42, 54].map((y) => (
+          <line key={y} x1="0" x2="100" y1={y} y2={y} stroke="var(--border)" strokeWidth="0.35" strokeDasharray="1.5 1.5" opacity="0.65" />
         ))}
-      </div>
+        <path d={area} fill={`url(#${gradientId})`} />
+        <polyline points={polyline} fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        {points.map((point, index) => (
+          <circle key={index} cx={point.x} cy={point.y} r="1.4" fill="var(--card)" stroke={color} strokeWidth="1.2" vectorEffect="non-scaling-stroke">
+            <title>{`${labels[index]}: ${format(point.value)}`}</title>
+          </circle>
+        ))}
+      </svg>
       <div className="mt-2 flex gap-1.5">
         {labels.map((label, index) => (
           <span key={index} className="flex-1 text-center text-[9px] text-muted-foreground">{label}</span>
@@ -43,6 +54,7 @@ function Bars({
     </div>
   );
 }
+
 
 function Panel({
   title,
@@ -71,7 +83,7 @@ function Panel({
         <span className={cn('size-2 rounded-full')} style={{ background: color }} />
       </div>
       <p className="mt-0.5 text-[10px] text-muted-foreground">{subtitle}</p>
-      <Bars values={values} color={color} labels={labels} format={format} />
+      <LineGraph id={title} values={values} color={color} labels={labels} format={format} />
     </div>
   );
 }

@@ -165,6 +165,8 @@ export interface Folder {
   color: string;
   files: number;
   bytes: number;
+  isPublic: boolean;
+  publicUrl: string | null;
   createdAt: string;
 }
 

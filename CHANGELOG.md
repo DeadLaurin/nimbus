@@ -3,6 +3,52 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-11-03
+
+### Added
+
+- Folder privacy controls: folders are private by default and can be published
+  as a public Nimbus gallery at `/f/:id`, then unpublished at any time.
+- Admin-configurable upload blacklist for extensions and MIME types (for example
+  `exe, bat, application/x-msdownload` or `image/*`). Existing files are not
+  affected; blocked uploads receive `415`.
+- Line/area trend graphs for personal and server statistics instead of bar charts.
+
+### Changed
+
+- Folder settings now show publication state, a public switch, and a copyable
+  public folder link.
+- Admin settings expose the blocked file types next to the chunk-size control.
+- Public folder pages use the same Nimbus logo, Geist typography, and theme tokens
+  as preview pages.
+
+### Security
+
+- Upgraded `sharp` to 0.35.5, removing the production dependency advisories; both
+  production and full `npm audit` are clean.
+- Added per-user 2FA verification throttling and removed the pre-2FA login-counter
+  reset.
+- Account-security enrollment and token management now require a browser session;
+  administrator routes reject API tokens; password/admin resets revoke tokens and
+  passkeys.
+- Enforced `must_change_password` server-side (case-insensitive API paths).
+- Validated Caddy hostnames/emails and stripped application secrets from Caddy's
+  environment.
+- Validated update remote/branch names, rejected git option injection, and kept
+  GitHub credentials out of npm/build subprocess environments.
+- Added upload temp-file cleanup, partial-upload quota accounting, image decode
+  limits, thumbnail max-view enforcement, and conservative cache headers.
+- Transactional first-run setup and invite registration respects `max_users`.
+- JSON-only authentication/setup/invite mutations and loopback-only trusted proxy
+  handling reduce CSRF and spoofing risk.
+- Backup archives omit 2FA secrets/recovery codes/invites; backup and log downloads
+  are audited.
+- Public folder pages reject non-public folders, expired files, and lockdown mode.
+- Upload blacklist checks run for direct, chunked, extension-override, and renamed
+  files, including MIME patterns and case-insensitive extensions. The blacklist is
+  an administrative guard, not content malware scanning.
+- Installers refuse unsafe system paths; the process umask is private by default.
+
 ## [0.5.1] - 2026-11-03
 
 ### Added

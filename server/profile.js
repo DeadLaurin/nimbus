@@ -6,7 +6,7 @@ import multer from 'multer';
 import sharp from 'sharp';
 import { config } from './config.js';
 import { db, nowIso, publicUser } from './db.js';
-import { requireAuth } from './auth.js';
+import { requireSession } from './auth.js';
 import { randomId } from './security.js';
 import { logger } from './logger.js';
 
@@ -17,7 +17,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 *
 
 export const profileRouter = Router();
 
-profileRouter.post('/profile/avatar', requireAuth, upload.single('avatar'), async (req, res) => {
+profileRouter.post('/profile/avatar', requireSession, upload.single('avatar'), async (req, res) => {
   if (!req.file?.buffer?.length) {
     res.status(400).json({ error: 'choose an image to upload' });
     return;
@@ -29,7 +29,7 @@ profileRouter.post('/profile/avatar', requireAuth, upload.single('avatar'), asyn
   const filename = `${req.user.id}-${randomId(8)}.webp`;
   const destination = path.join(avatarsDir, filename);
   try {
-    await sharp(req.file.buffer)
+    await sharp(req.file.buffer, { limitInputPixels: 64_000_000, sequentialRead: true })
       .rotate()
       .resize(256, 256, { fit: 'cover', position: 'centre' })
       .webp({ quality: 86 })
@@ -53,7 +53,7 @@ profileRouter.post('/profile/avatar', requireAuth, upload.single('avatar'), asyn
   res.json({ user: publicUser(user) });
 });
 
-profileRouter.delete('/profile/avatar', requireAuth, async (req, res) => {
+profileRouter.delete('/profile/avatar', requireSession, async (req, res) => {
   const previous = db.prepare('SELECT avatar FROM users WHERE id = ?').get(req.user.id)?.avatar;
   db.prepare('UPDATE users SET avatar = NULL, avatar_updated_at = NULL, updated_at = ? WHERE id = ?').run(
     nowIso(),

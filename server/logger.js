@@ -105,10 +105,11 @@ export function requestLogger(req, res, next) {
   res.on('finish', () => {
     if (!req.originalUrl.startsWith('/api/')) return;
     const ms = Number(process.hrtime.bigint() - started) / 1e6;
+    const safeUrl = req.originalUrl.replace(/\/api\/invites\/[^/]+\/register/, '/api/invites/[redacted]/register');
     const entry = {
       requestId,
       method: req.method,
-      path: req.originalUrl,
+      path: safeUrl,
       status: res.statusCode,
       durationMs: Math.round(ms * 10) / 10,
       userId: req.user?.id || null,
@@ -116,7 +117,7 @@ export function requestLogger(req, res, next) {
     };
     const util = logger.child('http');
     if (res.statusCode >= 500) util.error('request failed', entry);
-    else if (res.statusCode === 401 && req.originalUrl === '/api/auth/me') util.debug('session probe', entry);
+    else if (res.statusCode === 401 && safeUrl === '/api/auth/me') util.debug('session probe', entry);
     else if (res.statusCode >= 400) util.warn('request rejected', entry);
     else util.debug('request completed', entry);
   });
