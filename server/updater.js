@@ -194,6 +194,7 @@ export async function startUpdate() {
     finishedAt: null,
     fromVersion: config.version,
     toVersion: null,
+    toCommit: null,
     behind: status.behind,
     ahead: status.ahead,
     latest: status.latest,
@@ -227,6 +228,39 @@ export async function startUpdate() {
   fs.closeSync(out);
   updateLog.info('update job started', { jobId: job.id, behind: status.behind, backup: backup.name });
   return { job, backup: backup.name };
+}
+
+export async function reconcileUpdateJob() {
+  const job = readJob();
+  if (!job || !['queued', 'running', 'restarting'].includes(job.status)) return job;
+  const status = await getUpdateStatus();
+  const target = job.toCommit || (job.latest ? String(job.latest).split(/\s+/)[0] : null);
+  if (target && status.commit === target) {
+    const finished = writeJob({
+      ...job,
+      status: 'success',
+      step: 'complete',
+      finishedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      error: null,
+    });
+    updateLog.info('reconciled update job after restart', { jobId: job.id, commit: target });
+    return finished;
+  }
+  const age = Date.now() - new Date(job.updatedAt || job.startedAt || 0).getTime();
+  if (age > 30 * 60_000) {
+    const failed = writeJob({
+      ...job,
+      status: 'failed',
+      step: 'interrupted',
+      finishedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      error: 'update job was interrupted before the new server became healthy',
+    });
+    updateLog.warn('stale update job marked failed', { jobId: job.id });
+    return failed;
+  }
+  return job;
 }
 
 export function readUpdateJob() {

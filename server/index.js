@@ -8,7 +8,7 @@ import { apiRouter } from './api.js';
 import { adminRouter } from './admin.js';
 import { backupRouter, startBackupScheduler } from './backups.js';
 import { caddyRouter, ensureCaddyOnBoot } from './caddy.js';
-import { updateRouter, startUpdateScheduler } from './updater.js';
+import { reconcileUpdateJob, updateRouter, startUpdateScheduler } from './updater.js';
 import { attachAuth, authRouter, cleanupAuthChallenges } from './auth.js';
 import { setupRouter } from './setup.js';
 import { logger, requestLogger } from './logger.js';
@@ -141,6 +141,11 @@ const server = app.listen(config.port, () => {
   }, 'server');
   startBackupScheduler();
   startUpdateScheduler();
+  setTimeout(() => {
+    reconcileUpdateJob().catch((error) =>
+      logger.warn('update job reconciliation failed', { error: error.message }, 'updater'),
+    );
+  }, 1000).unref?.();
   setTimeout(() => {
     ensureCaddyOnBoot().catch((error) =>
       logger.warn('managed caddy boot check failed', { error: error.message }, 'caddy'),

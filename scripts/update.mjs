@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -163,7 +163,13 @@ async function main() {
     NODE_ENV: 'production',
   });
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  writeJob({ toVersion: pkg.version, step: 'restarting', updatedAt: new Date().toISOString() });
+  const toCommit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root }).toString().trim();
+  writeJob({
+    toVersion: pkg.version,
+    toCommit,
+    step: 'restarting',
+    updatedAt: new Date().toISOString(),
+  });
   await restart();
   writeJob({
     status: 'success',
