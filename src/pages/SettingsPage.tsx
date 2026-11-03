@@ -4,6 +4,7 @@ import {
   Check,
   Copy,
   Database,
+  Eye,
   Fingerprint,
   FolderOpen,
   HardDrive,
@@ -25,6 +26,7 @@ import type {
   Folder,
   PasskeyInfo,
   SecurityStatus,
+  Stats,
   TwoFactorSetup,
   User,
   UserPreferences,
@@ -79,6 +81,7 @@ export function SettingsPage({
   const [profileMessage, setProfileMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(
     null,
   );
+  const [stats, setStats] = useState<Stats | null>(null);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -112,6 +115,10 @@ export function SettingsPage({
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [removePasskey, setRemovePasskey] = useState<PasskeyInfo | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
+
+  useEffect(() => {
+    api.get<Stats>('/api/stats?scope=mine').then(setStats).catch(() => {});
+  }, [user.id]);
 
   useEffect(() => {
     setUsername(user.username);
@@ -438,6 +445,25 @@ export function SettingsPage({
               <InfoRow icon={LockKeyhole} label="Password" value="Change below" />
               <InfoRow icon={ShieldCheck} label="Two-factor" value={user.twoFactorEnabled ? 'Enabled' : 'Not enabled'} />
             </dl>
+          </section>
+
+          <section className="glass-card rounded-2xl lg:col-span-2">
+            <SectionHeader icon={Layers} title="Your usage" subtitle="Only you and the administrator can see these totals." />
+            <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
+              <UsageStat icon={HardDrive} label="Files" value={stats ? String(stats.files) : '—'} />
+              <UsageStat icon={Eye} label="Views" value={stats ? String(stats.views) : '—'} />
+              <UsageStat icon={UploadCloud} label="Stored" value={stats ? formatBytes(stats.bytes) : '—'} />
+              <UsageStat icon={Database} label="Uploaded today" value={stats ? `${stats.today.files} · ${formatBytes(stats.today.bytes)}` : '—'} />
+            </div>
+            <div className="border-t border-border/40 px-4 py-3">
+              <div className="flex items-center justify-between text-2xs text-muted-foreground">
+                <span>Storage quota</span>
+                <span>{stats ? `${formatBytes(stats.bytes)} of ${stats.quotaBytes ? formatBytes(stats.quotaBytes) : 'unlimited'}` : 'Loading…'}</span>
+              </div>
+              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-secondary">
+                <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.min(100, stats?.quotaPercent || 0)}%` }} />
+              </div>
+            </div>
           </section>
 
           <section className="glass-card rounded-2xl lg:col-span-2">
@@ -988,6 +1014,16 @@ function SectionHeader({
         <h2 className="text-sm font-semibold">{title}</h2>
         <p className="text-2xs text-muted-foreground">{subtitle}</p>
       </div>
+    </div>
+  );
+}
+
+function UsageStat({ icon: Icon, label, value }: { icon: typeof HardDrive; label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-border/40 bg-input/20 p-3">
+      <Icon className="size-3.5 text-primary" aria-hidden="true" />
+      <p className="mt-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
+      <p className="mt-0.5 text-sm font-semibold tabular-nums">{value}</p>
     </div>
   );
 }

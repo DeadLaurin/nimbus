@@ -19,6 +19,8 @@ let aliceId = '';
 let adminFileId = '';
 let aliceFileId = '';
 let aliceFileUrl = '';
+let publicFileUrl = '';
+let bobId = '';
 let reportId = '';
 let totpSecret = '';
 
@@ -541,4 +543,156 @@ test('admin can reset a member password and security factors', async () => {
     body: '{}',
   });
   assert.equal(security.response.status, 200);
+});
+
+
+test('file sharing settings can be changed and passwords removed', async () => {
+  const login = await json('/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'alice', password: 'alice-new-password-123' }),
+  });
+  assert.equal(login.response.status, 200);
+  aliceCookie = firstCookie(login.response);
+  const set = await json(`/api/files/${aliceFileId}`, {
+    method: 'PATCH',
+    headers: auth(aliceCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({
+      originalName: 'renamed-alice.txt',
+      password: 'file-password-123',
+      maxViews: 4,
+      deletesAt: '1d',
+      folderId: '',
+    }),
+  });
+  assert.equal(set.response.status, 200);
+  assert.equal(set.body.file.originalName, 'renamed-alice.txt');
+  assert.equal(set.body.file.protected, true);
+  assert.equal(set.body.file.maxViews, 4);
+  assert.ok(set.body.file.expiresAt);
+  const clear = await json(`/api/files/${aliceFileId}`, {
+    method: 'PATCH',
+    headers: auth(aliceCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ password: '', maxViews: 0, expiresAt: null }),
+  });
+  assert.equal(clear.response.status, 200);
+  assert.equal(clear.body.file.protected, false);
+  assert.equal(clear.body.file.maxViews, 0);
+  assert.equal(clear.body.file.expiresAt, null);
+});
+
+test('upload IP is attached and exposed only to admins', async () => {
+  const adminList = await json('/api/files', { headers: { cookie: adminCookie } });
+  const adminEntry = adminList.body.files.find((file) => file.id === aliceFileId);
+  assert.ok(adminEntry.uploadIp);
+  const aliceList = await json('/api/files', { headers: { cookie: aliceCookie } });
+  const aliceEntry = aliceList.body.files.find((file) => file.id === aliceFileId);
+  assert.equal(aliceEntry.uploadIp, undefined);
+});
+
+test('invite links allow self registration once', async () => {
+  const created = await json('/api/admin/invites', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ maxUses: 1, expiresInHours: 24, note: 'bob' }),
+  });
+  assert.equal(created.response.status, 201);
+  assert.match(created.body.invite.link, /\/register\//);
+  const code = created.body.invite.code;
+  const valid = await json(`/api/invites/${code}`);
+  assert.equal(valid.response.status, 200);
+  assert.equal(valid.body.valid, true);
+  const registered = await json(`/api/invites/${code}/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      username: 'bob',
+      password: 'bob-password-123',
+      displayName: 'Bob',
+      email: 'bob@example.com',
+    }),
+  });
+  assert.equal(registered.response.status, 201);
+  bobId = registered.body.user.id;
+  assert.equal(registered.body.user.role, 'user');
+  const reused = await json(`/api/invites/${code}/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'bob2', password: 'bob2-password-123' }),
+  });
+  assert.equal(reused.response.status, 403);
+});
+
+test('public uploads use configured limits and log actions', async () => {
+  const enabled = await json('/api/admin/settings', {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({
+      public_uploads: true,
+      public_max_upload_bytes: 1024,
+      public_quota_bytes: 4096,
+      public_file_limit: 4,
+    }),
+  });
+  assert.equal(enabled.response.status, 200);
+  const bootstrap = await json('/api/bootstrap');
+  assert.equal(bootstrap.body.publicUploads, true);
+  assert.equal(bootstrap.body.publicUploadLimits.maxUploadBytes, 1024);
+
+  const form = new FormData();
+  form.append('file', new Blob([Buffer.from('public upload')], { type: 'text/plain' }), 'public.txt');
+  const upload = await json('/api/upload', { method: 'POST', body: form });
+  assert.equal(upload.response.status, 200);
+  publicFileUrl = upload.body.files[0].url;
+
+  const big = new FormData();
+  big.append('file', new Blob([Buffer.alloc(2048, 65)], { type: 'text/plain' }), 'public-big.txt');
+  const tooBig = await json('/api/upload', { method: 'POST', body: big });
+  assert.equal(tooBig.response.status, 413);
+
+  const adminList = await json('/api/files', { headers: { cookie: adminCookie } });
+  const publicFile = adminList.body.files.find((file) => file.url === publicFileUrl);
+  assert.equal(publicFile.viaPublic, true);
+  assert.ok(publicFile.uploadIp);
+
+  const audit = await json('/api/admin/audit?limit=100', { headers: { cookie: adminCookie } });
+  assert.equal(audit.response.status, 200);
+  assert.ok(audit.body.entries.some((entry) => entry.action === 'POST /api/upload'));
+});
+
+test('lockdown blocks non-admin access and public files', async () => {
+  const locked = await json('/api/admin/settings', {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ lockdown: true }),
+  });
+  assert.equal(locked.response.status, 200);
+  const bootstrap = await json('/api/bootstrap');
+  assert.equal(bootstrap.body.lockdown, true);
+  assert.equal(bootstrap.body.publicUploads, false);
+  const aliceMe = await api('/api/auth/me', { headers: { cookie: aliceCookie } });
+  assert.equal(aliceMe.status, 401);
+  const aliceLogin = await json('/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'alice', password: 'alice-new-password-123' }),
+  });
+  assert.equal(aliceLogin.response.status, 423);
+  const adminMe = await api('/api/auth/me', { headers: { cookie: adminCookie } });
+  assert.equal(adminMe.status, 200);
+  const blockedFile = await api(new URL(publicFileUrl).pathname);
+  assert.equal(blockedFile.status, 503);
+  const publicUpload = new FormData();
+  publicUpload.append('file', new Blob([Buffer.from('blocked')]), 'blocked.txt');
+  const blockedUpload = await json('/api/upload', { method: 'POST', body: publicUpload });
+  assert.equal(blockedUpload.response.status, 401);
+
+  const unlocked = await json('/api/admin/settings', {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ lockdown: false, public_uploads: false }),
+  });
+  assert.equal(unlocked.response.status, 200);
+  const after = await json('/api/bootstrap');
+  assert.equal(after.body.lockdown, false);
 });

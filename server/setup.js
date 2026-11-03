@@ -137,6 +137,8 @@ setupRouter.post('/', async (req, res) => {
   }
 
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  req.user = user;
+  req.auditUser = user;
   setupLog.info('initial administrator created', { userId, username, siteUrl });
   res.status(201).json({
     user: publicUser(user),

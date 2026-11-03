@@ -3,9 +3,11 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import express from 'express';
 import { config } from './config.js';
-import { db, nowIso } from './db.js';
+import { db, getSetting, nowIso } from './db.js';
 import { apiRouter } from './api.js';
 import { adminRouter } from './admin.js';
+import { auditRequest } from './audit.js';
+import { inviteAdminRouter, invitePublicRouter } from './invites.js';
 import { backupRouter, startBackupScheduler } from './backups.js';
 import { caddyRouter, ensureCaddyOnBoot } from './caddy.js';
 import { reconcileUpdateJob, updateRouter, startUpdateScheduler } from './updater.js';
@@ -29,8 +31,11 @@ app.use((req, res, next) => {
 });
 app.use(attachAuth);
 app.use(requestLogger);
+app.use(auditRequest);
 
 app.use('/api/setup', setupRouter);
+app.use('/api/invites', invitePublicRouter);
+app.use('/api/admin/invites', inviteAdminRouter);
 app.use('/api/admin/backups', backupRouter);
 app.use('/api/admin/caddy', caddyRouter);
 app.use('/api/admin/update', updateRouter);

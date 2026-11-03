@@ -18,14 +18,26 @@ import { Login } from './components/Login';
 import { SetupWizard } from './components/SetupWizard';
 import { UploadDialog } from './components/UploadDialog';
 import { FileDetail } from './components/FileDetail';
+import { UploadSuccessDialog } from './components/UploadSuccessDialog';
 import { LibraryPage, type LibraryView } from './pages/LibraryPage';
+import { HomePage } from './pages/HomePage';
+import { RegisterPage } from './pages/RegisterPage';
 import { LinksPage } from './pages/LinksPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { ApiPage } from './pages/ApiPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { Button, ConfirmDialog, Spinner, SpinnerBlock, ToastProvider, useToast } from './components/ui';
+import { copyText } from './lib/utils';
 
 const AdminPage = lazy(() => import('./pages/AdminPage').then((module) => ({ default: module.AdminPage })));
+
+const BLANK_PREFS: UserPreferences = {
+  declutter: false,
+  default_expiry: '',
+  default_max_views: 0,
+  default_folder_id: '',
+  default_private: false,
+};
 
 type ConfirmTarget =
   | { kind: 'file'; item: FileItem }
@@ -35,8 +47,13 @@ type ConfirmTarget =
 
 function readRoute(): Route {
   const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0];
-  if (['links', 'reports', 'api', 'settings', 'admin'].includes(raw)) return raw as Route;
-  return 'library';
+  if (['home', 'library', 'links', 'reports', 'api', 'settings', 'admin'].includes(raw)) return raw as Route;
+  return 'home';
+}
+
+function readRegisterCode() {
+  const match = window.location.pathname.match(/^\/register\/([^/]+)\/?$/);
+  return match ? decodeURIComponent(match[1]) : null;
 }
 
 export function App() {
@@ -55,6 +72,10 @@ function NimbusApp() {
   const [setupRequired, setSetupRequired] = useState(false);
   const [setupLoaded, setSetupLoaded] = useState(false);
   const [route, setRoute] = useState<Route>(readRoute);
+  const [registerCode] = useState<string | null>(readRegisterCode);
+  const [showLogin, setShowLogin] = useState(false);
+  const [uploadResult, setUploadResult] = useState<FileItem[]>([]);
+  const [copiedAutomatically, setCopiedAutomatically] = useState(false);
 
   const [stats, setStats] = useState<Stats | null>(null);
   const [files, setFiles] = useState<FileItem[]>([]);
@@ -296,22 +317,26 @@ function NimbusApp() {
     setUser(null);
     setDetailFile(null);
     setUploadOpen(false);
-    navigate('library');
+    setShowLogin(false);
+    navigate('home');
   }
 
   function handleLogin(nextUser: User) {
     setUser(nextUser);
+    setShowLogin(false);
     setChecking(false);
     setDataRev((value) => value + 1);
-    navigate('library');
+    navigate('home');
   }
 
   function handleSetupComplete(nextUser: User) {
     setUser(nextUser);
     setSetupRequired(false);
     setSetupLoaded(true);
+    setShowLogin(false);
     setDataRev((value) => value + 1);
     refreshBootstrap();
+    navigate('home');
   }
 
   function deleteTarget(target: ConfirmTarget) {
@@ -390,12 +415,27 @@ function NimbusApp() {
     return result.preferences;
   }
 
-  function onUploaded(uploaded: FileItem[]) {
+  async function onUploaded(uploaded: FileItem[]) {
     setDataRev((value) => value + 1);
+    let copied = false;
+    if (uploaded[0]?.url) {
+      try {
+        await copyText(uploaded[0].url);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    setUploadResult(uploaded);
+    setCopiedAutomatically(copied);
     notify({
       title: `${uploaded.length} file${uploaded.length === 1 ? '' : 's'} uploaded`,
-      description:
-        uploaded.length === 1 ? uploaded[0].url : `${uploaded[0].url} and ${uploaded.length - 1} more`,
+      description: copied
+        ? 'The first share link is in your clipboard.'
+        : uploaded.length === 1
+          ? uploaded[0].url
+          : `${uploaded[0].url} and ${uploaded.length - 1} more`,
+      tone: 'success',
     });
   }
 
@@ -413,14 +453,90 @@ function NimbusApp() {
   if (checking) return <BootScreen />;
 
   if (!user) {
-    return <Login bootstrap={bootstrap} onLogin={handleLogin} />;
+    if (registerCode) {
+      return (
+        <RegisterPage
+          code={registerCode}
+          bootstrap={bootstrap}
+          onRegistered={(nextUser) => {
+            window.history.replaceState({}, '', '/');
+            handleLogin(nextUser);
+          }}
+          onHome={() => {
+            window.history.replaceState({}, '', '/');
+            setShowLogin(false);
+            window.location.reload();
+          }}
+        />
+      );
+    }
+    if (bootstrap?.lockdown && !showLogin) {
+      return (
+        <div className="flex min-h-dvh items-center justify-center bg-background px-4">
+          <div className="glass-card max-w-md rounded-2xl p-6 text-center">
+            <div className="mx-auto grid size-12 place-items-center rounded-2xl border border-warning/25 bg-warning/10 text-warning">!</div>
+            <h1 className="mt-4 text-xl font-semibold tracking-tight">Lockdown active</h1>
+            <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+              This instance is temporarily restricting access. Administrators can sign in and review the server.
+            </p>
+            <Button className="mt-5" variant="outline" onClick={() => setShowLogin(true)}>Administrator sign in</Button>
+          </div>
+        </div>
+      );
+    }
+    if (bootstrap?.publicUploads && !showLogin) {
+      return (
+        <div className="min-h-dvh bg-background">
+          <HomePage
+            user={null}
+            bootstrap={bootstrap}
+            onFiles={(files) => openUpload(Array.from(files))}
+            onLogin={() => setShowLogin(true)}
+            onNavigate={() => setShowLogin(true)}
+          />
+          <UploadDialog
+            open={uploadOpen}
+            initialFiles={uploadFiles}
+            folders={[]}
+            chunkSize={bootstrap?.chunkSize || 4 * 1024 * 1024}
+            maxUploadBytes={bootstrap?.publicUploadLimits?.maxUploadBytes || bootstrap?.maxUploadBytes || 100 * 1024 * 1024}
+            defaults={BLANK_PREFS}
+            onClose={() => {
+              setUploadOpen(false);
+              setUploadFiles([]);
+            }}
+            onComplete={onUploaded}
+          />
+          <UploadSuccessDialog
+            files={uploadResult}
+            copiedAutomatically={copiedAutomatically}
+            canManage={false}
+            onClose={() => setUploadResult([])}
+          />
+        </div>
+      );
+    }
+    return (
+      <div className="relative">
+        <Login bootstrap={bootstrap} onLogin={handleLogin} />
+        {bootstrap?.publicUploads ? (
+          <button
+            type="button"
+            className="fixed right-4 top-4 rounded-full border border-border/60 bg-card/80 px-3 py-1.5 text-2xs font-medium text-muted-foreground backdrop-blur hover:text-foreground"
+            onClick={() => setShowLogin(false)}
+          >
+            Public upload
+          </button>
+        ) : null}
+      </div>
+    );
   }
 
   const declutter = Boolean(user.preferences.declutter);
   const confirmCopy = getConfirmCopy(confirmTarget);
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="flex min-h-dvh flex-col pb-16 md:pb-0">
       <Header
         user={user}
         route={route}
@@ -440,6 +556,14 @@ function NimbusApp() {
       />
 
       <div className="flex-1">
+        {bootstrap?.lockdown ? (
+          <div className="border-b border-destructive/30 bg-destructive/10 px-4 py-2">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
+              <p className="text-2xs font-semibold text-destructive">Lockdown mode is active: non-admin access, public uploads, registration, and public file links are disabled.</p>
+              <Button variant="outline" size="sm" onClick={() => navigate('admin')}>Review in admin</Button>
+            </div>
+          </div>
+        ) : null}
         {user.mustChangePassword && route !== 'settings' ? (
           <div className="border-b border-warning/20 bg-warning/10 px-4 py-2">
             <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
@@ -451,6 +575,16 @@ function NimbusApp() {
             </div>
           </div>
         ) : null}
+        {route === 'home' ? (
+          <HomePage
+            user={user}
+            bootstrap={bootstrap}
+            onFiles={(incoming) => openUpload(Array.from(incoming))}
+            onLogin={() => setShowLogin(true)}
+            onNavigate={navigate}
+          />
+        ) : null}
+
         {route === 'library' ? (
           <LibraryPage
             stats={stats}
@@ -486,6 +620,7 @@ function NimbusApp() {
             onDelete={(file) => deleteTarget({ kind: 'file', item: file })}
             onLoadMore={loadMore}
             onNavigate={navigate}
+            galleryOnly
             declutter={declutter}
             isAdmin={user.role === 'admin'}
             owners={adminUsers}
@@ -553,7 +688,7 @@ function NimbusApp() {
         ) : null}
       </div>
 
-      <Footer version={bootstrap?.version || '0.2.0'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
+      <Footer version={bootstrap?.version || '0.3.0'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
 
       <UploadDialog
         open={uploadOpen}
@@ -569,7 +704,23 @@ function NimbusApp() {
         onComplete={onUploaded}
       />
 
-      <FileDetail file={detailFile} onClose={() => setDetailFile(null)} onDelete={(file) => deleteTarget({ kind: 'file', item: file })} />
+      <FileDetail
+        file={detailFile}
+        folders={folders}
+        currentUserId={user.id}
+        onClose={() => setDetailFile(null)}
+        onDelete={(file) => deleteTarget({ kind: 'file', item: file })}
+        onUpdated={(file) => {
+          setDetailFile(file);
+          setDataRev((value) => value + 1);
+        }}
+      />
+
+      <UploadSuccessDialog
+        files={uploadResult}
+        copiedAutomatically={copiedAutomatically}
+        onClose={() => setUploadResult([])}
+      />
 
       <ConfirmDialog
         open={Boolean(confirmTarget)}

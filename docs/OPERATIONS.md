@@ -125,6 +125,27 @@ pause, download, and stream entries over SSE.
 Caddy output is in `data/logs/caddy.log` and Caddy access logs are
 `data/logs/caddy-access.log`.
 
+## Uninstall
+
+Both deployment modes have an uninstaller. It preserves the database, uploads,
+backups, logs, and `.env` by default:
+
+```bash
+sudo ./uninstall.sh --mode systemd
+sudo ./uninstall.sh --mode docker
+```
+
+`--purge` removes the install directory and, in Docker mode, the named volume.
+It is irreversible. `--yes` is required for non-interactive use.
+
+## Lockdown
+
+Admin → Site settings → **Access, invites & public uploads** contains a lockdown
+switch. Saving it blocks non-admin sessions and API tokens, non-admin login,
+invites, public uploads, public file links, and short links. The administrator
+can sign in normally to review the audit trail, logs, backups, and accounts, then
+disable lockdown the same way. The setting is persisted in SQLite.
+
 ## Docker
 
 The image is intentionally update-agnostic: rebuild from the source checkout with

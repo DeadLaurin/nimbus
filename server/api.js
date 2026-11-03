@@ -13,9 +13,9 @@ import {
 } from './db.js';
 import { requireAuth, requireUploadAuth } from './auth.js';
 import { deleteFileRecord } from './uploads.js';
-import { isTruthyHeader, parseInteger, serializeFile, shortLinkUrl } from './utils.js';
+import { isTruthyHeader, parseDeletesAt, parseInteger, safeOriginalName, serializeFile, shortLinkUrl } from './utils.js';
 import { publicBaseUrl } from './site.js';
-import { randomId, randomToken, sha256, shortCode } from './security.js';
+import { hashPassword, randomId, randomToken, sha256, shortCode } from './security.js';
 import { logger } from './logger.js';
 
 export const apiRouter = Router();
@@ -53,7 +53,7 @@ function fileCountFor(req, scopeAll = false) {
   const values = [nowIso()];
   let where = 'expires_at IS NULL OR expires_at > ?';
   if (!scopeAll) {
-    where += ' AND user_id = ?';
+    where += ' AND user_id = ? AND uploaded_public = 0';
     values.push(req.user.id);
   }
   return db
@@ -67,13 +67,21 @@ function fileCountFor(req, scopeAll = false) {
 apiRouter.get('/bootstrap', (req, res) => {
   const settings = getSettings();
   const passkeys = Number(db.prepare('SELECT COUNT(*) AS count FROM passkeys').get().count || 0);
+  const publicUploads = settings.public_uploads === '1' && settings.lockdown !== '1';
   res.json({
     name: settings.site_name || 'Nimbus',
     version: config.version,
     setupRequired: setupRequired(),
     container: fs.existsSync('/.dockerenv'),
     siteUrl: publicBaseUrl(req),
-    publicUploads: config.publicUploads,
+    publicUploads,
+    publicUploadLimits: {
+      maxUploadBytes: Number(settings.public_max_upload_bytes || config.maxUploadBytes),
+      quotaBytes: Number(settings.public_quota_bytes || config.storageQuotaBytes),
+      fileLimit: Number(settings.public_file_limit || config.defaultFileLimit),
+    },
+    lockdown: settings.lockdown === '1',
+    invitesEnabled: settings.invites_enabled !== '0',
     maxUploadBytes: config.maxUploadBytes,
     storageQuotaBytes: config.storageQuotaBytes,
     chunkSize: config.chunkSize,
@@ -100,7 +108,8 @@ apiRouter.get('/config', requireAuth, (req, res) => {
     storageQuotaBytes: effectiveQuota(req.user),
     fileLimit: Number(req.user.file_limit || 0),
     chunkSize: config.chunkSize,
-    publicUploads: config.publicUploads,
+    publicUploads: settings.public_uploads === '1' && settings.lockdown !== '1',
+    lockdown: settings.lockdown === '1',
     setupRequired: setupRequired(),
     publicUrl: publicBaseUrl(req),
     authType: req.authType,
@@ -116,7 +125,7 @@ apiRouter.get('/stats', requireAuth, (req, res) => {
   const values = [now];
   let where = 'expires_at IS NULL OR expires_at > ?';
   if (!all) {
-    where += ' AND user_id = ?';
+    where += ' AND user_id = ? AND uploaded_public = 0';
     values.push(req.user.id);
   }
   const expiring = db
@@ -296,6 +305,93 @@ apiRouter.get('/files/:id', requireAuth, (req, res) => {
     return;
   }
   res.json({ file: serializeFile(req, row) });
+});
+
+apiRouter.patch('/files/:id', requireAuth, (req, res) => {
+  const row = db.prepare('SELECT * FROM files WHERE id = ?').get(req.params.id);
+  if (!row || !canAccessFile(req, row)) {
+    res.status(404).json({ error: 'file not found' });
+    return;
+  }
+  const patch = {};
+  if ('originalName' in (req.body || {})) {
+    const name = safeOriginalName(String(req.body.originalName || '').slice(0, 180));
+    if (!name) {
+      res.status(400).json({ error: 'original name cannot be empty' });
+      return;
+    }
+    patch.original_name = name;
+  }
+  if ('maxViews' in (req.body || {})) {
+    patch.max_views = Math.max(0, Math.min(1_000_000, Number(req.body.maxViews) || 0));
+  }
+  if ('expiresAt' in (req.body || {}) || 'deletesAt' in (req.body || {})) {
+    const value = req.body.expiresAt ?? req.body.deletesAt;
+    if (value == null || value === '') {
+      patch.expires_at = null;
+    } else if (/^\d{4}-\d{2}-\d{2}T/.test(String(value))) {
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) {
+        res.status(400).json({ error: 'invalid expiration date' });
+        return;
+      }
+      patch.expires_at = date.toISOString();
+    } else {
+      const parsed = parseDeletesAt(value);
+      if (parsed === 'invalid') {
+        res.status(400).json({ error: 'invalid expiration' });
+        return;
+      }
+      patch.expires_at = parsed;
+    }
+  }
+  if ('password' in (req.body || {})) {
+    const password = String(req.body.password || '');
+    if (password) {
+      patch.password_hash = hashPassword(password);
+      patch.protected = 1;
+    } else {
+      patch.password_hash = null;
+      patch.protected = 0;
+    }
+  }
+  if ('folderId' in (req.body || {})) {
+    const folderId = String(req.body.folderId || '');
+    if (!folderId) {
+      patch.folder_id = null;
+    } else {
+      const folder = db
+        .prepare('SELECT id FROM folders WHERE id = ? AND user_id = ?')
+        .get(folderId, row.user_id);
+      if (!folder) {
+        res.status(400).json({ error: 'folder does not belong to this file owner' });
+        return;
+      }
+      patch.folder_id = folder.id;
+    }
+  }
+  if (!Object.keys(patch).length) {
+    res.json({ file: serializeFile(req, row) });
+    return;
+  }
+  const columns = Object.keys(patch);
+  db.prepare(`UPDATE files SET ${columns.map((column) => `${column} = ?`).join(', ')} WHERE id = ?`).run(
+    ...columns.map((column) => patch[column]),
+    row.id,
+  );
+  const updated = db
+    .prepare(
+      `SELECT f.*, fo.name AS folder_name, u.username AS owner_name FROM files f
+       JOIN users u ON u.id = f.user_id
+       LEFT JOIN folders fo ON fo.id = f.folder_id WHERE f.id = ?`,
+    )
+    .get(row.id);
+  apiLog.info('file settings updated', {
+    actorId: req.user.id,
+    fileId: row.id,
+    fields: columns,
+  });
+  res.json({ file: serializeFile(req, updated) });
 });
 
 apiRouter.delete('/files/:id', requireAuth, async (req, res, next) => {

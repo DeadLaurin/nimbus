@@ -8,7 +8,8 @@ import multer from 'multer';
 import sharp from 'sharp';
 import { config } from './config.js';
 import { logger } from './logger.js';
-import { db, nowIso } from './db.js';
+import { recordAudit } from './audit.js';
+import { db, getSetting, nowIso } from './db.js';
 import { requireUploadAuth } from './auth.js';
 import { hashPassword, randomId, sha256, verifyPassword } from './security.js';
 import {
@@ -38,7 +39,14 @@ const upload = multer({
 
 const partialLocks = new Set();
 
-export function uploadLimitsFor(user) {
+export function uploadLimitsFor(user, publicUpload = false) {
+  if (publicUpload) {
+    return {
+      quotaBytes: Number(getSetting('public_quota_bytes', String(config.storageQuotaBytes)) || 0),
+      maxUploadBytes: Number(getSetting('public_max_upload_bytes', String(config.maxUploadBytes)) || config.maxUploadBytes),
+      fileLimit: Number(getSetting('public_file_limit', String(config.defaultFileLimit)) || 0),
+    };
+  }
   return {
     quotaBytes: Number(user.quota_bytes || 0),
     maxUploadBytes:
@@ -49,19 +57,26 @@ export function uploadLimitsFor(user) {
   };
 }
 
-function assertCanUpload(user, incomingBytes) {
-  const limits = uploadLimitsFor(user);
+function assertCanUpload(user, incomingBytes, publicUpload = false) {
+  const limits = uploadLimitsFor(user, publicUpload);
   if (incomingBytes > limits.maxUploadBytes) {
     const error = new Error(`file size too big for this account (${limits.maxUploadBytes} bytes)`);
     error.status = 413;
     throw error;
   }
-  const usage = db
-    .prepare(
-      `SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes
-       FROM files WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?)`,
-    )
-    .get(user.id, nowIso());
+  const usage = publicUpload
+    ? db
+        .prepare(
+          `SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes
+           FROM files WHERE uploaded_public = 1 AND (expires_at IS NULL OR expires_at > ?)`,
+        )
+        .get(nowIso())
+    : db
+        .prepare(
+          `SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes
+           FROM files WHERE user_id = ? AND uploaded_public = 0 AND (expires_at IS NULL OR expires_at > ?)`,
+        )
+        .get(user.id, nowIso());
   if (limits.quotaBytes > 0 && Number(usage.bytes || 0) + incomingBytes > limits.quotaBytes) {
     const error = new Error('storage quota exceeded for this account');
     error.status = 413;
@@ -144,6 +159,9 @@ function readOptions(req) {
     domain: cleanDomain(headers['x-zipline-domain']),
     noJson:
       isTruthyHeader(headers['x-zipline-no-json']) || isTruthyHeader(headers['no-json']),
+    publicUpload: Boolean(req.publicUpload),
+    uploadIp: String(req.ip || req.socket?.remoteAddress || ''),
+    uploadUserAgent: String(req.headers['user-agent'] || '').slice(0, 300),
   };
 }
 
@@ -263,7 +281,7 @@ export async function finalizeUpload({
     error.status = 423;
     throw error;
   }
-  assertCanUpload(owner, Number(size));
+  assertCanUpload(owner, Number(size), Boolean(options.publicUpload));
   const ext = resolveExtension(cleanName, mime, options);
   const base = baseNameFor(cleanName, options);
   const name = uniqueName(base, ext);
@@ -309,6 +327,9 @@ export async function finalizeUpload({
     removed_gps: details.removedGps,
     folder_id: options.folderId || null,
     owner_name: owner.username,
+    upload_ip: options.uploadIp || null,
+    upload_user_agent: options.uploadUserAgent || null,
+    uploaded_public: options.publicUpload ? 1 : 0,
   };
 
   try {
@@ -316,8 +337,8 @@ export async function finalizeUpload({
       `INSERT INTO files (
         id, user_id, name, original_name, ext, mime, size, width, height, path,
         thumbnail, created_at, expires_at, max_views, views, password_hash,
-        protected, removed_gps, folder_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        protected, removed_gps, folder_id, upload_ip, upload_user_agent, uploaded_public
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       row.id,
       row.user_id,
@@ -338,6 +359,9 @@ export async function finalizeUpload({
       row.protected,
       row.removed_gps,
       row.folder_id,
+      row.upload_ip,
+      row.upload_user_agent,
+      row.uploaded_public,
     );
   } catch (error) {
     await fsp.rm(destination, { force: true });
@@ -449,7 +473,7 @@ uploadRouter.post('/upload/partial', requireUploadAuth, receiveChunk, async (req
       res.status(400).json({ error: 'invalid content-range' });
       return;
     }
-    if (total > uploadLimitsFor(req.user).maxUploadBytes) {
+    if (total > uploadLimitsFor(req.user, Boolean(req.publicUpload)).maxUploadBytes) {
       await fsp.rm(req.file.path, { force: true });
       res.status(413).json({ error: 'file size too big for this account' });
       return;
@@ -490,7 +514,7 @@ uploadRouter.post('/upload/partial', requireUploadAuth, receiveChunk, async (req
         String(req.headers['x-zipline-p-content-type'] || req.file.mimetype || ''),
       );
       try {
-        assertCanUpload(req.user, total);
+        assertCanUpload(req.user, total, Boolean(req.publicUpload));
       } catch (error) {
         await fsp.rm(req.file.path, { force: true });
         res.status(error.status || 400).json({ error: error.message });
@@ -760,6 +784,13 @@ function serveStoredFile(req, res, next, { thumbnail = false } = {}) {
     res.status(410).type('text/plain').send('File expired');
     return;
   }
+  if (getSetting('lockdown') === '1' && req.user?.role !== 'admin') {
+    res
+      .status(503)
+      .type('html')
+      .send('<!doctype html><meta charset="utf-8"><title>Lockdown · Nimbus</title><body style="background:#101014;color:#f2f4f8;font-family:ui-sans-serif,system-ui;display:grid;place-items:center;min-height:100dvh;margin:0"><main style="text-align:center"><h1>Lockdown active</h1><p style="color:#9da2ad">File sharing is temporarily disabled by the administrator.</p></main></body>');
+    return;
+  }
   const isOwner = Boolean(
     req.user && (req.user.id === file.user_id || req.user.role === 'admin'),
   );
@@ -819,6 +850,18 @@ function serveStoredFile(req, res, next, { thumbnail = false } = {}) {
       'Content-Disposition',
       `${safeInlineType(file.mime) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(downloadName).replace(/'/g, '%27')}`,
     );
+  }
+  if (!thumbnail) {
+    recordAudit({
+      userId: req.user?.id || null,
+      username: req.user?.username || null,
+      action: 'file.view',
+      targetType: 'file',
+      targetId: file.id,
+      ip: req.ip || req.socket?.remoteAddress || null,
+      userAgent: req.headers['user-agent'] || null,
+      meta: { name: file.name, viaPublic: Boolean(file.uploaded_public) },
+    });
   }
   res.sendFile(path.resolve(target), { dotfiles: 'allow' }, (error) => {
     if (error && !res.headersSent) next(error);

@@ -170,6 +170,9 @@ export function serializeFile(req, file, extra = {}) {
     removedGps: Boolean(file.removed_gps),
     ownerId: file.user_id || null,
     ownerName: file.owner_name || null,
+    uploadIp: req.user?.role === 'admin' ? file.upload_ip || null : undefined,
+    uploadUserAgent: req.user?.role === 'admin' ? file.upload_user_agent || null : undefined,
+    viaPublic: req.user?.role === 'admin' ? Boolean(file.uploaded_public) : undefined,
     folderId: file.folder_id || null,
     folderName: file.folder_name || null,
   };

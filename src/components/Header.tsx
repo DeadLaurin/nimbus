@@ -3,6 +3,7 @@ import {
   ChevronDown,
   CloudUpload,
   Flag,
+  House,
   Images,
   Link2,
   LogOut,
@@ -16,9 +17,10 @@ import type { User } from '../lib/types';
 import { cn } from '../lib/utils';
 import { Badge, Button } from './ui';
 
-export type Route = 'library' | 'links' | 'reports' | 'api' | 'settings' | 'admin';
+export type Route = 'home' | 'library' | 'links' | 'reports' | 'api' | 'settings' | 'admin';
 
 const navigation: { route: Route; label: string; icon: typeof Images; adminOnly?: boolean }[] = [
+  { route: 'home', label: 'Upload', icon: House },
   { route: 'library', label: 'Library', icon: Images },
   { route: 'links', label: 'Short links', icon: Link2 },
   { route: 'reports', label: 'Reports', icon: Flag },
@@ -45,7 +47,7 @@ export function Header({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const items = navigation.filter((item) => (!item.adminOnly || user.role === 'admin') && (!declutter || item.route === 'library'));
+  const items = navigation.filter((item) => (!item.adminOnly || user.role === 'admin') && (!declutter || ['home', 'library'].includes(item.route)));
 
   useEffect(() => {
     function close(event: MouseEvent) {
@@ -63,13 +65,14 @@ export function Header({
   }, []);
 
   return (
+    <>
     <header className="glass sticky top-0 z-50 px-2 py-2.5 sm:px-4 sm:py-3">
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2">
         <button
           type="button"
-          onClick={() => onNavigate('library')}
+          onClick={() => onNavigate('home')}
           className="group flex min-w-0 items-center gap-2.5 rounded-xl pr-1 text-left focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-          aria-label="Nimbus library"
+          aria-label="Nimbus home"
         >
           <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm shadow-black/20 transition-transform group-hover:scale-[1.03]">
             <CloudUpload className="size-4 sm:size-[18px]" aria-hidden="true" />
@@ -82,7 +85,7 @@ export function Header({
           </span>
         </button>
 
-        <nav className="no-scrollbar flex items-center gap-0.5" aria-label="Primary navigation">
+        <nav className="no-scrollbar hidden items-center gap-0.5 md:flex" aria-label="Primary navigation">
           {items.map((item) => {
             const Icon = item.icon;
             const active = route === item.route;
@@ -102,7 +105,7 @@ export function Header({
                 aria-label={item.label}
               >
                 <Icon className="size-4" aria-hidden="true" />
-                <span className="hidden md:inline">{item.label}</span>
+                <span className="hidden lg:inline">{item.label}</span>
               </button>
             );
           })}
@@ -146,6 +149,8 @@ export function Header({
                   </p>
                 </div>
                 <div className="py-1">
+                  <MenuButton icon={House} label="Upload home" onClick={() => onNavigate('home')} />
+                  <MenuButton icon={Images} label="Library" onClick={() => onNavigate('library')} />
                   <MenuButton icon={Settings} label="Account settings" onClick={() => onNavigate('settings')} />
                   <MenuButton icon={Flag} label="Reports" onClick={() => onNavigate('reports')} />
                   <MenuButton icon={Terminal} label="API & clients" onClick={() => onNavigate('api')} />
@@ -162,6 +167,43 @@ export function Header({
         </div>
       </div>
     </header>
+    <nav className="fixed inset-x-0 bottom-0 z-50 border-t border-border/50 bg-background/90 px-2 pb-[max(0.4rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-xl md:hidden" aria-label="Mobile navigation">
+      <div className="mx-auto flex max-w-md items-stretch justify-around">
+        {(declutter
+          ? [
+              { route: 'home' as Route, label: 'Upload', icon: House },
+              { route: 'library' as Route, label: 'Library', icon: Images },
+              { route: 'settings' as Route, label: 'Account', icon: Settings },
+            ]
+          : [
+              { route: 'home' as Route, label: 'Upload', icon: House },
+              { route: 'library' as Route, label: 'Library', icon: Images },
+              { route: 'reports' as Route, label: 'Reports', icon: Flag },
+              ...(user.role === 'admin' ? [{ route: 'admin' as Route, label: 'Admin', icon: ShieldCheck }] : []),
+              { route: 'settings' as Route, label: 'Account', icon: Settings },
+            ]
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = route === item.route;
+          return (
+            <button
+              key={item.route}
+              type="button"
+              onClick={() => onNavigate(item.route)}
+              className={cn(
+                'flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[9px] font-semibold transition-colors',
+                active ? 'text-primary' : 'text-muted-foreground',
+              )}
+              aria-current={active ? 'page' : undefined}
+            >
+              <Icon className={cn('size-[18px]', active && 'drop-shadow-[0_0_6px_rgba(215,255,99,0.35)]')} aria-hidden="true" />
+              <span className="truncate">{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+    </>
   );
 }
 

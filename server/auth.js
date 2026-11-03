@@ -58,6 +58,10 @@ function clientIp(req) {
   return String(req.ip || req.socket?.remoteAddress || '');
 }
 
+function lockdownActive() {
+  return getSetting('lockdown') === '1';
+}
+
 export function siteOrigin(req) {
   const configured = config.publicUrl || getSetting('site_url', '');
   if (configured) {
@@ -87,6 +91,7 @@ export function authContext(req) {
   if (sessionId) {
     const sessionUser = getSession(sessionId);
     if (sessionUser) {
+      if (lockdownActive() && sessionUser.role !== 'admin') return null;
       req.user = sessionUser;
       req.authType = 'session';
       return { user: sessionUser, authType: 'session' };
@@ -99,6 +104,7 @@ export function authContext(req) {
   if (!token) return null;
   const record = getApiTokenByHash(sha256(token));
   if (!record) return null;
+  if (lockdownActive() && record.user.role !== 'admin') return null;
   req.user = record.user;
   req.authType = 'token';
   req.apiToken = record;
@@ -140,7 +146,7 @@ export function requireUploadAuth(req, res, next) {
     next();
     return;
   }
-  if (config.publicUploads) {
+  if (getSetting('public_uploads') === '1' && !lockdownActive()) {
     const owner = db
       .prepare("SELECT * FROM users WHERE role = 'admin' AND status = 'active' ORDER BY created_at ASC LIMIT 1")
       .get();
@@ -150,13 +156,14 @@ export function requireUploadAuth(req, res, next) {
     }
     req.user = owner;
     req.authType = 'public';
+    req.publicUpload = true;
     next();
     return;
   }
   res.status(401).json({ error: 'no authorization' });
 }
 
-function sessionCookie(res, sessionId) {
+export function sessionCookie(res, sessionId) {
   res.cookie(config.sessionCookie, sessionId, {
     httpOnly: true,
     sameSite: 'lax',
@@ -186,6 +193,10 @@ function normalizeUsername(value) {
 }
 
 function loginUser(req, res, user) {
+  if (lockdownActive() && user.role !== 'admin') {
+    res.status(423).json({ error: 'lockdown is active; only administrators can sign in' });
+    return;
+  }
   if (user.status !== 'active') {
     res.status(423).json({
       error:
@@ -196,6 +207,8 @@ function loginUser(req, res, user) {
     return;
   }
   sessionCookie(res, createSession(user.id, req.headers['user-agent'], clientIp(req)));
+  req.user = user;
+  req.auditUser = user;
   db.prepare('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?').run(
     nowIso(),
     nowIso(),
@@ -230,6 +243,11 @@ authRouter.post('/login', (req, res) => {
   if (!user || !verifyPassword(password, user.password_hash)) {
     authLog.warn('login rejected', { username, ip: clientIp(req) });
     res.status(401).json({ error: 'invalid username or password' });
+    return;
+  }
+  if (lockdownActive() && user.role !== 'admin') {
+    authLog.warn('lockdown blocked sign-in', { userId: user.id, username });
+    res.status(423).json({ error: 'lockdown is active; only administrators can sign in' });
     return;
   }
   if (user.status !== 'active') {

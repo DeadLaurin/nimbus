@@ -23,6 +23,9 @@ instance is served.
 - Sequential `POST /api/upload/partial` chunking with single-use rotating
   continuation tokens and UI progress.
 - Per-user upload defaults so every upload does not need to be reconfigured.
+- Editable sharing settings after upload: password set/change/remove, expiry, max
+  views, folder, and download name.
+- Automatic clipboard copy after upload, plus a mobile-friendly link dialog.
 
 ### Accounts and administration
 
@@ -37,6 +40,15 @@ instance is served.
 - An owner filter in the admin library and a per-user "view files" action.
 - Reports for files, short links, or arbitrary URLs, with an admin review queue,
   resolution notes, and target deletion.
+- Invite links for self-registration with use limits, expiry, notes, and revocation.
+- Admin-toggleable anonymous uploads with independent file-size, storage, and
+  file-count limits.
+- A complete audit trail for mutating actions with actor, IP, status, path, and time.
+- Upload source IP stored with every file and visible to administrators.
+- **Lockdown mode** to block non-admin access, public uploads, registration, and
+  public file links instantly.
+- Personal usage statistics in each account's settings; global statistics stay
+  admin-only.
 
 ### Security
 
@@ -49,8 +61,10 @@ instance is served.
 
 ### Operations
 
+- Separate upload home page and media library with gallery/list views.
 - **Declutter mode** per account: a minimal library with advanced controls tucked
   into menus.
+- Responsive mobile navigation with a bottom bar and touch-friendly copy actions.
 - **Backups**: manual or scheduled snapshots of the database, uploads, and
   thumbnails, with retention and download.
 - **Managed Caddy**: checksum-verified Caddy download, generated Caddyfile,
@@ -307,6 +321,16 @@ sudo ./install.sh --mode docker --dir /opt/nimbus
 sudo ./install.sh --mode systemd --url https://share.example.com
 ```
 
+Uninstall either deployment while keeping data:
+
+```bash
+sudo ./uninstall.sh --mode docker
+sudo ./uninstall.sh --mode systemd
+```
+
+Add `--purge` to also remove the install directory and, for Docker, the named
+volume. `--purge` is irreversible.
+
 Docker mode requires Docker Engine + Compose v2. Systemd mode requires Node.js
 22.13+ and installs a `nimbus` system user and `nimbus.service`. The systemd
 installer preserves the `.git` directory so the in-app updater can pull from a
@@ -318,7 +342,7 @@ Managed Caddy can be selected in the first-run wizard in both modes.
 ```bash
 npm run dev        # API + Vite with HMR
 npm run build      # production bundle
-npm test           # 17 API/security/operations tests
+npm test           # 22 API/security/operations tests
 npx tsc --noEmit   # frontend types
 ```
 

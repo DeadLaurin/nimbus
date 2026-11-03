@@ -229,6 +229,7 @@ Rules:
 | --- | --- | --- |
 | `GET` | `/api/files` | Members see own; admins see all |
 | `GET` | `/api/files/:id` | Owner or admin only |
+| `PATCH` | `/api/files/:id` | Edit name, password, expiry, max views, folder |
 | `DELETE` | `/api/files/:id` | Owner or admin only |
 | `GET` | `/api/stats` | `?scope=all` accepted for admins |
 | `GET` | `/api/config` | Effective user limits and preferences |
@@ -237,6 +238,25 @@ Rules:
 `GET /api/files` query: `q`, `kind` (`image|video|audio|file`), `folder`,
 `owner` (`all|me|<userId>`, admins only), `sort`
 (`newest|oldest|largest|views|name`), `page`, `limit` (max 60).
+
+Edit sharing settings as the owner or an administrator:
+
+```http
+PATCH /api/files/abc123
+Content-Type: application/json
+
+{
+  "originalName": "renamed.png",
+  "password": "new-password",
+  "maxViews": 25,
+  "deletesAt": "7d",
+  "folderId": null
+}
+```
+
+Send `"password": ""` to remove password protection, `"expiresAt": null` to
+remove expiry, or `"maxViews": 0` for unlimited. Upload IP and public-upload
+source are returned only to administrators.
 
 ## Reports
 
@@ -305,6 +325,22 @@ Create example:
 }
 ```
 
+### Invites, audit, and public access
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/admin/invites` | List invite links |
+| `POST` | `/api/admin/invites` | Create `{maxUses,expiresInHours,note}` |
+| `DELETE` | `/api/admin/invites/:id` | Revoke an invite |
+| `GET` | `/api/invites/:code` | Public invite validation |
+| `POST` | `/api/invites/:code/register` | Self-register and create a session |
+| `GET` | `/api/admin/audit` | Filterable mutating-action audit trail |
+
+Public uploads are controlled in site settings (`public_uploads`) with separate
+`public_max_upload_bytes`, `public_quota_bytes`, and `public_file_limit` limits.
+`lockdown` blocks non-admin authentication, public registration/upload, and
+public file/short-link delivery. `invites_enabled` toggles self-registration.
+
 ### Reports
 
 | Method | Path | Purpose |
@@ -316,8 +352,8 @@ Create example:
 ### Site settings
 
 `GET /api/admin/settings` and `PATCH /api/admin/settings` manage site name, site
-URL, max users, default account limits, backups, and update toggles. Secrets are
-not returned.
+URL, max users, default account limits, public uploads and their limits, invites,
+lockdown mode, backups, and update toggles. Secrets are not returned.
 
 ### Backups
 

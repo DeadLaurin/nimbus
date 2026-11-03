@@ -97,6 +97,9 @@ db.exec(`
     password_hash TEXT,
     protected INTEGER NOT NULL DEFAULT 0,
     removed_gps INTEGER NOT NULL DEFAULT 0,
+    upload_ip TEXT,
+    upload_user_agent TEXT,
+    uploaded_public INTEGER NOT NULL DEFAULT 0,
     folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL
   );
 
@@ -173,6 +176,34 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS invites (
+    id TEXT PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    max_uses INTEGER NOT NULL DEFAULT 1,
+    uses INTEGER NOT NULL DEFAULT 0,
+    expires_at TEXT,
+    revoked_at TEXT,
+    note TEXT,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS audit_log (
+    id TEXT PRIMARY KEY,
+    user_id TEXT,
+    username TEXT,
+    action TEXT NOT NULL,
+    method TEXT,
+    path TEXT,
+    status INTEGER,
+    target_type TEXT,
+    target_id TEXT,
+    ip TEXT,
+    user_agent TEXT,
+    meta TEXT,
+    created_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS reports (
     id TEXT PRIMARY KEY,
     reporter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -197,6 +228,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_reports_reporter ON reports(reporter_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_passkeys_user ON passkeys(user_id);
+  CREATE INDEX IF NOT EXISTS idx_invites_code ON invites(code);
+  CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_log(user_id, created_at DESC);
 `);
 
 // Upgrade databases created by the 0.1 prototype.
@@ -224,6 +258,11 @@ if (tableExists('users')) {
   }
 }
 if (tableExists('sessions')) ensureColumn('sessions', 'ip TEXT');
+if (tableExists('files')) {
+  ensureColumn('files', 'upload_ip TEXT');
+  ensureColumn('files', 'upload_user_agent TEXT');
+  ensureColumn('files', 'uploaded_public INTEGER NOT NULL DEFAULT 0');
+}
 
 export function nowIso() {
   return new Date().toISOString();
@@ -247,6 +286,12 @@ const SETTINGS_DEFAULTS = {
   caddy_domain: '',
   caddy_email: '',
   caddy_mode: 'external',
+  public_uploads: config.publicUploads ? '1' : '0',
+  public_max_upload_bytes: String(config.maxUploadBytes),
+  public_quota_bytes: String(config.storageQuotaBytes),
+  public_file_limit: String(config.defaultFileLimit),
+  lockdown: '0',
+  invites_enabled: '1',
 };
 
 export function getSetting(key, fallback = undefined) {
@@ -387,7 +432,7 @@ export function getUserUsage(userId) {
   return db
     .prepare(
       `SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes
-       FROM files WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?)`,
+       FROM files WHERE user_id = ? AND uploaded_public = 0 AND (expires_at IS NULL OR expires_at > ?)`,
     )
     .get(userId, nowIso());
 }

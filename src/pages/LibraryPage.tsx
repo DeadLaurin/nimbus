@@ -65,6 +65,7 @@ export function LibraryPage({
   owners,
   ownerFilter,
   onOwner,
+  galleryOnly = false,
 }: {
   stats: Stats | null;
   files: FileItem[];
@@ -89,12 +90,13 @@ export function LibraryPage({
   onOpen: (file: FileItem) => void;
   onDelete: (file: FileItem) => void;
   onLoadMore: () => void;
-  onNavigate: (route: 'links' | 'api' | 'settings' | 'reports' | 'admin' | 'library') => void;
+  onNavigate: (route: 'home' | 'links' | 'api' | 'settings' | 'reports' | 'admin' | 'library') => void;
   declutter: boolean;
   isAdmin: boolean;
   owners: AdminUser[];
   ownerFilter: string;
   onOwner: (value: string) => void;
+  galleryOnly?: boolean;
 }) {
   const [dragging, setDragging] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -155,14 +157,14 @@ export function LibraryPage({
               ShareX setup
             </Button>
           ) : null}
-          <Button size="sm" onClick={() => inputRef.current?.click()}>
+          <Button size="sm" onClick={() => (galleryOnly ? onNavigate('home') : inputRef.current?.click())}>
             <Upload className="size-3.5" aria-hidden="true" />
-            Upload files
+            {galleryOnly ? 'New upload' : 'Upload files'}
           </Button>
         </div>
       </div>
 
-      {declutter ? (
+      {!galleryOnly ? (declutter ? (
         <div
           className={cn(
             'glass-card rounded-2xl p-3 transition-colors sm:p-4',
@@ -291,12 +293,12 @@ export function LibraryPage({
           onUpload={() => inputRef.current?.click()}
         />
       </div>
-      )}
+      )) : null}
 
       <section className={declutter ? 'mt-4' : 'mt-5'}>
         <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="text-base font-semibold tracking-tight">Recent uploads</h2>
+            <h2 className="text-base font-semibold tracking-tight">{galleryOnly ? 'All uploads' : 'Recent uploads'}</h2>
             <p className="mt-0.5 text-2xs text-muted-foreground">
               {stats ? `${plural(stats.files, 'file')} ${isAdmin ? 'in workspace' : 'in your library'}` : 'Loading library…'}
               {filtering ? ` · ${plural(total, 'result')}` : ''}
@@ -462,7 +464,9 @@ export function LibraryPage({
             description={
               filtering
                 ? 'Try a different search, file type, or folder.'
-                : 'Drop a screenshot above, paste one from your clipboard, or connect ShareX. Your first upload will show up here.'
+                : galleryOnly
+                  ? 'Head to the upload page to add your first file.'
+                  : 'Drop a screenshot above, paste one from your clipboard, or connect ShareX. Your first upload will show up here.'
             }
             action={
               filtering ? (
@@ -479,7 +483,7 @@ export function LibraryPage({
                   Clear filters
                 </Button>
               ) : (
-                <Button size="sm" onClick={() => inputRef.current?.click()}>
+                <Button size="sm" onClick={() => onNavigate('home')}>
                   <Upload className="size-3.5" aria-hidden="true" />
                   Upload your first file
                 </Button>

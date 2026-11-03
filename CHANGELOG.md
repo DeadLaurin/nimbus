@@ -3,6 +3,47 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-11-03
+
+### Added
+
+- Editable sharing settings for uploaded files: change or remove passwords, expiry,
+  max views, folder, and download/display name.
+- Invite links for self-registration, with expiry, max uses, notes, public invite
+  validation, revocation, and automatic session creation after signup.
+- Admin-controlled public uploads with independent max-upload, storage-quota, and
+  file-count limits; uploads are owned by the administrator and tagged as public.
+- Full audit trail for mutating actions with actor, IP, status, path, user agent,
+  metadata, and timestamp, filterable from the admin console.
+- Upload source IP and user agent stored on every file; IP/source metadata is only
+  returned to administrators.
+- **Lockdown mode**: blocks non-admin sessions and API tokens, non-admin sign-in,
+  public uploads, invite registration, and public file/short-link delivery while
+  preserving administrator access.
+- Automatic clipboard copy of the first share link after upload, plus an upload
+  success dialog with per-file copy and open buttons for mobile.
+- Personal account usage statistics (files, views, stored bytes, uploads today,
+  quota) in Settings; global statistics remain admin-only.
+- Separate upload home page and library page with gallery/list views, advanced
+  filters, and responsive mobile bottom navigation.
+- `uninstall.sh` for both Docker and systemd deployments, with data-preserving
+  default behavior and explicit `--purge`.
+
+### Fixed
+
+- Typing in modal inputs no longer loses focus or jumps to the close/remove button
+  after every keystroke.
+- Non-image uploads no longer trigger noisy image-inspection warnings.
+- Web updates now build the production frontend and reconcile successful jobs
+  across systemd restarts without leaving stale “in progress” state.
+
+### Changed
+
+- The navigation now exposes a dedicated Upload/Home destination and keeps the
+  library focused on browsing files.
+- Installer copies for systemd preserve `.git` so web updates stay available.
+- Release archives now include the dual-mode uninstaller.
+
 ## [0.2.0] - 2026-11-03
 
 ### Added

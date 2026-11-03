@@ -32,6 +32,9 @@ export interface Bootstrap {
   container: boolean;
   siteUrl: string;
   publicUploads: boolean;
+  publicUploadLimits: { maxUploadBytes: number; quotaBytes: number; fileLimit: number };
+  lockdown: boolean;
+  invitesEnabled: boolean;
   maxUploadBytes: number;
   storageQuotaBytes: number;
   chunkSize: number;
@@ -90,6 +93,9 @@ export interface FileItem {
   removedGps: boolean;
   ownerId: string | null;
   ownerName: string | null;
+  uploadIp?: string | null;
+  uploadUserAgent?: string | null;
+  viaPublic?: boolean;
   folderId: string | null;
   folderName: string | null;
 }
@@ -293,6 +299,37 @@ export interface AdminSettings {
     restartCommandConfigured: boolean;
     githubTokenConfigured: boolean;
   };
+}
+
+export interface Invite {
+  id: string;
+  code: string;
+  note: string | null;
+  uses: number;
+  maxUses: number;
+  remaining: number | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+  valid: boolean;
+  reason: string | null;
+  link: string;
+}
+
+export interface AuditEntry {
+  id: string;
+  userId: string | null;
+  username: string | null;
+  action: string;
+  method: string | null;
+  path: string | null;
+  status: number | null;
+  targetType: string | null;
+  targetId: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  meta: Record<string, unknown> | null;
+  createdAt: string;
 }
 
 export type ToastTone = 'success' | 'error' | 'info';

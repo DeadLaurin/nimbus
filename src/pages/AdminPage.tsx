@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Archive,
+  Ban,
   Check,
   ChevronRight,
   Database,
@@ -20,6 +21,7 @@ import {
   RefreshCw,
   Rocket,
   Save,
+  ScrollText,
   Search,
   Server,
   ShieldCheck,
@@ -35,6 +37,8 @@ import type {
   AdminReport,
   AdminSettings,
   AdminUser,
+  AuditEntry,
+  Invite,
   BackupInfo,
   BackupSettings,
   Bootstrap,
@@ -46,6 +50,7 @@ import { cn, formatBytes, formatDate, timeAgo } from '../lib/utils';
 import {
   Badge,
   Button,
+  buttonStyles,
   ConfirmDialog,
   CopyButton,
   Input,
@@ -61,7 +66,7 @@ import {
   useToast,
 } from '../components/ui';
 
-type AdminTab = 'overview' | 'users' | 'reports' | 'backups' | 'server' | 'logs' | 'settings';
+type AdminTab = 'overview' | 'users' | 'invites' | 'audit' | 'reports' | 'backups' | 'server' | 'logs' | 'settings';
 
 export function AdminPage({
   user,
@@ -93,7 +98,7 @@ export function AdminPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '0.2.0'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '0.3.0'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner
@@ -112,6 +117,8 @@ export function AdminPage({
         options={[
           { value: 'overview', label: 'Overview', icon: <Layers className="size-3.5" aria-hidden="true" /> },
           { value: 'users', label: 'Users', icon: <Users className="size-3.5" aria-hidden="true" /> },
+          { value: 'invites', label: 'Invites', icon: <KeyRound className="size-3.5" aria-hidden="true" /> },
+          { value: 'audit', label: 'Audit', icon: <ScrollText className="size-3.5" aria-hidden="true" /> },
           { value: 'reports', label: 'Reports', icon: <Flag className="size-3.5" aria-hidden="true" /> },
           { value: 'backups', label: 'Backups', icon: <Archive className="size-3.5" aria-hidden="true" /> },
           { value: 'server', label: 'Server', icon: <Server className="size-3.5" aria-hidden="true" /> },
@@ -122,6 +129,8 @@ export function AdminPage({
 
       {tab === 'overview' ? <OverviewTab onTab={setTab} onNavigate={onNavigate} /> : null}
       {tab === 'users' ? <UsersTab currentUser={user} onChanged={onDataChanged} onViewUserFiles={onViewUserFiles} /> : null}
+      {tab === 'invites' ? <InvitesTab /> : null}
+      {tab === 'audit' ? <AuditTab /> : null}
       {tab === 'reports' ? <ReportsTab onChanged={onDataChanged} /> : null}
       {tab === 'backups' ? <BackupsTab /> : null}
       {tab === 'server' ? (
@@ -323,6 +332,217 @@ interface EditUserForm {
   maxUploadMb: string;
   fileLimit: string;
   mustChangePassword: boolean;
+}
+
+function InvitesTab() {
+  const { notify } = useToast();
+  const [invites, setInvites] = useState<Invite[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [maxUses, setMaxUses] = useState('1');
+  const [expiresInHours, setExpiresInHours] = useState('168');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [revoke, setRevoke] = useState<Invite | null>(null);
+  const [revokeBusy, setRevokeBusy] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const result = await api.get<{ invites: Invite[] }>('/api/admin/invites');
+      setInvites(result.invites);
+    } catch (caught) {
+      notify({ title: 'Could not load invites', description: message(caught), tone: 'error' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const result = await api.post<{ invite: Invite }>('/api/admin/invites', {
+        maxUses: Number(maxUses) || 0,
+        expiresInHours: Number(expiresInHours) || 168,
+        note: note.trim(),
+      });
+      setInvites((current) => [result.invite, ...current]);
+      setNote('');
+      notify({ title: 'Invite created', description: 'The link is ready to copy.' });
+    } catch (caught) {
+      notify({ title: 'Could not create invite', description: message(caught), tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeInvite() {
+    if (!revoke) return;
+    setRevokeBusy(true);
+    try {
+      await api.delete(`/api/admin/invites/${revoke.id}`);
+      setInvites((current) => current.map((item) => (item.id === revoke.id ? { ...item, revokedAt: new Date().toISOString(), valid: false, reason: 'Invite was revoked' } : item)));
+      notify({ title: 'Invite revoked' });
+      setRevoke(null);
+    } catch (caught) {
+      notify({ title: 'Could not revoke invite', description: message(caught), tone: 'error' });
+    } finally {
+      setRevokeBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <section className="glass-card rounded-2xl">
+        <div className="flex items-center gap-2.5 border-b border-border/40 px-4 py-3.5">
+          <KeyRound className="size-4 text-primary" aria-hidden="true" />
+          <div>
+            <h2 className="text-sm font-semibold">Create an invite</h2>
+            <p className="text-2xs text-muted-foreground">Share a link so someone can create their own account.</p>
+          </div>
+        </div>
+        <form onSubmit={create} className="grid gap-3 p-4 sm:grid-cols-[110px_130px_minmax(0,1fr)_auto] sm:items-end">
+          <Field label="Uses" id="invite-uses" hint="0 = unlimited">
+            <Input id="invite-uses" type="number" min={0} value={maxUses} onChange={(event) => setMaxUses(event.target.value)} />
+          </Field>
+          <Field label="Expires (hours)" id="invite-expiry">
+            <Input id="invite-expiry" type="number" min={1} value={expiresInHours} onChange={(event) => setExpiresInHours(event.target.value)} />
+          </Field>
+          <Field label="Note" id="invite-note" optional>
+            <Input id="invite-note" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Who is this for?" maxLength={160} />
+          </Field>
+          <Button type="submit" size="sm" disabled={busy}>
+            {busy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
+            Create
+          </Button>
+        </form>
+      </section>
+
+      <section className="glass-card rounded-2xl">
+        <div className="flex items-center justify-between gap-3 border-b border-border/40 px-4 py-3.5">
+          <h2 className="text-sm font-semibold">Invite links</h2>
+          <Button type="button" variant="ghost" size="sm" onClick={() => void load()}>
+            <RefreshCw className="size-3.5" aria-hidden="true" /> Refresh
+          </Button>
+        </div>
+        {loading ? (
+          <SpinnerBlock label="Loading invites…" />
+        ) : invites.length ? (
+          <div className="divide-y divide-border/30">
+            {invites.map((invite) => (
+              <div key={invite.id} className="p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Badge variant={invite.valid ? 'success' : 'outline'}>{invite.valid ? 'Active' : invite.reason || 'Inactive'}</Badge>
+                      {invite.note ? <p className="truncate text-xs font-medium">{invite.note}</p> : null}
+                    </div>
+                    <p className="mt-1 text-2xs text-muted-foreground">
+                      {invite.uses} used{invite.maxUses ? ` of ${invite.maxUses}` : ' · unlimited'} · {invite.expiresAt ? `expires ${formatDate(invite.expiresAt)}` : 'no expiry'}
+                    </p>
+                    <p className="mt-1 break-all font-mono text-[10px] text-primary/90">{invite.link}</p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <CopyButton value={invite.link} label="Copy link" />
+                    <a href={invite.link} target="_blank" rel="noreferrer" className={cn(buttonStyles({ variant: 'ghost', size: 'iconSm' }))} aria-label="Open registration page">
+                      <ExternalLink className="size-3.5" aria-hidden="true" />
+                    </a>
+                    {!invite.revokedAt ? (
+                      <Button type="button" variant="ghost" size="iconSm" onClick={() => setRevoke(invite)} aria-label="Revoke invite">
+                        <Ban className="size-3.5 text-destructive" aria-hidden="true" />
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="px-4 py-10 text-center text-xs text-muted-foreground">No invites yet. Create one to open self-registration.</p>
+        )}
+      </section>
+
+      <ConfirmDialog
+        open={Boolean(revoke)}
+        title="Revoke this invite?"
+        description="The registration link will stop working immediately. Existing accounts are unaffected."
+        confirmLabel="Revoke invite"
+        busy={revokeBusy}
+        onClose={() => !revokeBusy && setRevoke(null)}
+        onConfirm={revokeInvite}
+      />
+    </div>
+  );
+}
+
+function AuditTab() {
+  const [entries, setEntries] = useState<AuditEntry[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [q, setQ] = useState('');
+  const [username, setUsername] = useState('');
+  const [error, setError] = useState('');
+
+  async function load() {
+    setLoading(true);
+    setError('');
+    try {
+      const params = new URLSearchParams({ limit: '100' });
+      if (q.trim()) params.set('q', q.trim());
+      if (username.trim()) params.set('username', username.trim());
+      const result = await api.get<{ entries: AuditEntry[]; total: number }>(`/api/admin/audit?${params.toString()}`);
+      setEntries(result.entries);
+      setTotal(result.total);
+    } catch (caught) {
+      setError(message(caught));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  return (
+    <section className="glass-card rounded-2xl">
+      <div className="flex flex-col gap-3 border-b border-border/40 px-4 py-3.5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="text-sm font-semibold">Audit trail</h2>
+          <p className="mt-0.5 text-2xs text-muted-foreground">Every mutating API action, with actor, IP, status, and time.</p>
+        </div>
+        <form onSubmit={(event) => { event.preventDefault(); void load(); }} className="flex flex-wrap items-end gap-2">
+          <Input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search action or path" className="h-8 w-44 text-xs" />
+          <Input value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Username" className="h-8 w-32 text-xs" />
+          <Button type="submit" size="sm" variant="outline"><Search className="size-3.5" aria-hidden="true" /> Search</Button>
+        </form>
+      </div>
+      {error ? <p className="p-4 text-xs text-destructive">{error}</p> : null}
+      {loading ? <SpinnerBlock label="Loading audit trail…" /> : entries.length ? (
+        <div className="divide-y divide-border/30">
+          {entries.map((entry) => (
+            <div key={entry.id} className="grid gap-1 px-4 py-2.5 text-2xs sm:grid-cols-[130px_110px_minmax(0,1fr)_150px_52px] sm:items-center">
+              <span className="text-muted-foreground">{formatDate(entry.createdAt)}</span>
+              <span className="truncate font-medium">{entry.username || 'anonymous'}</span>
+              <span className="min-w-0">
+                <span className="block truncate font-mono text-[10px] text-foreground/90">{entry.action}</span>
+                {entry.meta ? <span className="block truncate text-[10px] text-muted-foreground">{JSON.stringify(entry.meta)}</span> : null}
+              </span>
+              <span className="truncate font-mono text-[10px] text-muted-foreground">{entry.ip || '—'}</span>
+              <Badge variant={entry.status && entry.status < 400 ? 'success' : 'outline'}>{entry.status || '—'}</Badge>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="px-4 py-10 text-center text-xs text-muted-foreground">No audit entries match.</p>
+      )}
+      <div className="border-t border-border/30 px-4 py-2.5 text-[10px] text-muted-foreground">Showing {entries.length} of {total} actions</div>
+    </section>
+  );
 }
 
 function UsersTab({
@@ -1698,6 +1918,12 @@ function SiteSettingsTab({
     autoUpdate: false,
     updateBranch: 'main',
     updateRemote: 'origin',
+    publicUploads: false,
+    publicUploadMb: '100',
+    publicQuotaMb: '10240',
+    publicFileLimit: '500',
+    invitesEnabled: true,
+    lockdown: false,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -1722,6 +1948,12 @@ function SiteSettingsTab({
           autoUpdate: s.auto_update === '1',
           updateBranch: s.update_branch || 'main',
           updateRemote: s.update_remote || 'origin',
+          publicUploads: s.public_uploads === '1',
+          publicUploadMb: String(Math.round(Number(s.public_max_upload_bytes || result.environment.maxUploadBytes || 0) / 1024 / 1024)),
+          publicQuotaMb: String(Math.round(Number(s.public_quota_bytes || result.environment.storageQuotaBytes || 0) / 1024 / 1024)),
+          publicFileLimit: s.public_file_limit || '500',
+          invitesEnabled: s.invites_enabled !== '0',
+          lockdown: s.lockdown === '1',
         });
       })
       .catch((caught) => setError(message(caught)));
@@ -1750,6 +1982,12 @@ function SiteSettingsTab({
         auto_update: form.autoUpdate,
         update_branch: form.updateBranch,
         update_remote: form.updateRemote,
+        public_uploads: form.publicUploads,
+        public_max_upload_bytes: Math.round(Number(form.publicUploadMb) * 1024 * 1024),
+        public_quota_bytes: Math.round(Number(form.publicQuotaMb) * 1024 * 1024),
+        public_file_limit: Number(form.publicFileLimit) || 0,
+        invites_enabled: form.invitesEnabled,
+        lockdown: form.lockdown,
       });
       await onSettingsChanged();
       onDataChanged();
@@ -1792,6 +2030,62 @@ function SiteSettingsTab({
           <Field label="Default max upload (MB)" id="default-upload" hint="0 = server limit">
             <Input id="default-upload" type="number" min={0} value={form.defaultUploadMb} onChange={(event) => set('defaultUploadMb', event.target.value)} />
           </Field>
+        </div>
+      </section>
+
+      <section className={cn('glass-card rounded-2xl', form.lockdown && 'border-destructive/40')}>
+        <div className="flex items-center gap-2.5 border-b border-border/40 px-4 py-3.5">
+          <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
+          <div>
+            <h2 className="text-sm font-semibold">Access, invites & public uploads</h2>
+            <p className="text-2xs text-muted-foreground">Registration and anonymous upload controls.</p>
+          </div>
+        </div>
+        <div className="space-y-3 p-4">
+          <label className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium">Allow invite-based self registration</span>
+            <Switch checked={form.invitesEnabled} onCheckedChange={(value) => set('invitesEnabled', value)} label="Enable invites" />
+          </label>
+          <label className="flex items-center justify-between gap-3">
+            <span>
+              <span className="block text-xs font-medium">Allow public uploads without an account</span>
+              <span className="mt-0.5 block text-2xs text-muted-foreground">Uploads are stored under the owner account and use the limits below.</span>
+            </span>
+            <Switch checked={form.publicUploads} onCheckedChange={(value) => set('publicUploads', value)} label="Public uploads" />
+          </label>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Field label="Public max upload (MB)" id="public-upload">
+              <Input id="public-upload" type="number" min={1} value={form.publicUploadMb} onChange={(event) => set('publicUploadMb', event.target.value)} />
+            </Field>
+            <Field label="Public quota (MB)" id="public-quota">
+              <Input id="public-quota" type="number" min={0} value={form.publicQuotaMb} onChange={(event) => set('publicQuotaMb', event.target.value)} />
+            </Field>
+            <Field label="Public file limit" id="public-files" hint="0 = unlimited">
+              <Input id="public-files" type="number" min={0} value={form.publicFileLimit} onChange={(event) => set('publicFileLimit', event.target.value)} />
+            </Field>
+          </div>
+          <div className={cn('rounded-xl border p-3', form.lockdown ? 'border-destructive/40 bg-destructive/10' : 'border-warning/25 bg-warning/[0.06]')}>
+            <label className="flex items-start justify-between gap-3">
+              <span>
+                <span className="flex items-center gap-1.5 text-xs font-semibold">
+                  <ShieldOff className={cn('size-3.5', form.lockdown ? 'text-destructive' : 'text-warning')} aria-hidden="true" />
+                  Lockdown mode
+                </span>
+                <span className="mt-1 block text-2xs leading-relaxed text-muted-foreground">
+                  Blocks non-admin sign-in and API access, disables public uploads and registration, and stops public file links. Admin access stays available.
+                </span>
+              </span>
+              <Switch
+                checked={form.lockdown}
+                onCheckedChange={(value) => {
+                  set('lockdown', value);
+                  if (value) set('publicUploads', false);
+                }}
+                label="Lockdown mode"
+              />
+            </label>
+            {form.lockdown ? <p className="mt-2 text-2xs font-semibold text-destructive">Lockdown is staged. Save settings to activate it.</p> : null}
+          </div>
         </div>
       </section>
 

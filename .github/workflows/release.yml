@@ -28,7 +28,7 @@ jobs:
         run: |
           tar -czf "nimbus-${GITHUB_REF_NAME}.tar.gz" \
             dist server scripts assets docs deploy \
-            package.json package-lock.json Dockerfile compose.yaml install.sh \
+            package.json package-lock.json Dockerfile compose.yaml install.sh uninstall.sh \
             README.md CHANGELOG.md SECURITY.md UI.md .env.example
       - name: Create GitHub release
         env:

@@ -598,6 +598,12 @@ adminRouter.patch('/settings', (req, res) => {
     assignBool('updates_enabled');
     assignBool('auto_update');
     assignBool('backups_enabled');
+    assignBool('public_uploads');
+    assignBool('lockdown');
+    assignBool('invites_enabled');
+    assignNumber('public_quota_bytes', 0);
+    assignNumber('public_max_upload_bytes', 0);
+    assignNumber('public_file_limit', 0);
     assignString('caddy_mode', 20);
     assignString('caddy_domain', 253);
     assignString('caddy_email', 160);
@@ -612,6 +618,9 @@ adminRouter.patch('/settings', (req, res) => {
         res.status(400).json({ error: `max_users cannot be less than the current user count (${count})` });
         return;
       }
+    }
+    if (changes.lockdown === '1') {
+      changes.public_uploads = '0';
     }
     if (changes.caddy_mode && !['none', 'external', 'managed'].includes(changes.caddy_mode)) {
       throw new Error('caddy_mode must be none, external, or managed');
@@ -637,6 +646,57 @@ adminRouter.patch('/settings', (req, res) => {
       .catch((error) => adminLog.warn('caddy reload after settings change failed', { error: error.message }));
   }
   res.json({ settings });
+});
+
+// ---- Audit trail ---------------------------------------------------------
+
+adminRouter.get('/audit', (req, res) => {
+  const { page, limit } = parsePage({ ...req.query, limit: req.query.limit || 50 });
+  const q = String(req.query.q || '').trim();
+  const username = String(req.query.username || '').trim();
+  const action = String(req.query.action || '').trim();
+  const clauses = [];
+  const values = [];
+  if (q) {
+    clauses.push('(lower(action) LIKE ? OR lower(path) LIKE ? OR lower(meta) LIKE ? OR lower(username) LIKE ?)');
+    const search = `%${q.toLowerCase()}%`;
+    values.push(search, search, search, search);
+  }
+  if (username) {
+    clauses.push('lower(username) = lower(?)');
+    values.push(username);
+  }
+  if (action) {
+    clauses.push('action = ?');
+    values.push(action);
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const total = Number(
+    db.prepare(`SELECT COUNT(*) AS count FROM audit_log ${where}`).get(...values).count || 0,
+  );
+  const rows = db
+    .prepare(`SELECT * FROM audit_log ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
+    .all(...values, limit, (page - 1) * limit);
+  res.json({
+    entries: rows.map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      username: row.username,
+      action: row.action,
+      method: row.method,
+      path: row.path,
+      status: row.status,
+      targetType: row.target_type,
+      targetId: row.target_id,
+      ip: row.ip,
+      userAgent: row.user_agent,
+      meta: row.meta ? JSON.parse(row.meta) : null,
+      createdAt: row.created_at,
+    })),
+    total,
+    page,
+    pages: Math.max(1, Math.ceil(total / limit)),
+  });
 });
 
 // ---- Logs ----------------------------------------------------------------

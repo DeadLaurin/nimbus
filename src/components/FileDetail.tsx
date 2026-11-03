@@ -13,13 +13,14 @@ import {
   Link2,
   LoaderCircle,
   LockKeyhole,
+  Pencil,
   ShieldCheck,
   Sparkles,
   Trash2,
   UserRound,
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import type { FileItem, ShortLink } from '../lib/types';
+import type { FileItem, Folder, ShortLink } from '../lib/types';
 import {
   cn,
   copyText,
@@ -29,27 +30,82 @@ import {
   kindLabel,
   likelyDate,
 } from '../lib/utils';
-import { Badge, Button, buttonStyles, CopyButton, Modal, useToast } from './ui';
+import { Badge, Button, buttonStyles, CopyButton, Input, Label, Modal, Select, Switch, useToast } from './ui';
 
 export function FileDetail({
   file,
+  folders,
+  currentUserId,
   onClose,
   onDelete,
+  onUpdated,
 }: {
   file: FileItem | null;
+  folders: Folder[];
+  currentUserId: string;
   onClose: () => void;
   onDelete: (file: FileItem) => void;
+  onUpdated: (file: FileItem) => void;
 }) {
   const [shortLink, setShortLink] = useState<ShortLink | null>(null);
   const [shortBusy, setShortBusy] = useState(false);
   const [copiedShort, setCopiedShort] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editExpiry, setEditExpiry] = useState('keep');
+  const [editViews, setEditViews] = useState('0');
+  const [editPassword, setEditPassword] = useState('');
+  const [editRemovePassword, setEditRemovePassword] = useState(false);
+  const [editFolder, setEditFolder] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState('');
   const { notify } = useToast();
+  const isOwner = Boolean(file && file.ownerId === currentUserId);
 
   useEffect(() => {
     setShortLink(null);
     setShortBusy(false);
     setCopiedShort(false);
+    setEditOpen(false);
+    setEditError('');
   }, [file?.id]);
+
+  function openEdit() {
+    if (!file) return;
+    setEditName(file.originalName);
+    setEditExpiry('keep');
+    setEditViews(String(file.maxViews || 0));
+    setEditPassword('');
+    setEditRemovePassword(false);
+    setEditFolder(file.folderId || '');
+    setEditError('');
+    setEditOpen(true);
+  }
+
+  async function saveEdit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!file || editBusy) return;
+    setEditBusy(true);
+    setEditError('');
+    try {
+      const body: Record<string, unknown> = {
+        originalName: editName.trim(),
+        maxViews: Number(editViews) || 0,
+      };
+      if (editExpiry !== 'keep') body.deletesAt = editExpiry === 'never' ? null : editExpiry;
+      if (editRemovePassword) body.password = '';
+      else if (editPassword) body.password = editPassword;
+      if (isOwner) body.folderId = editFolder;
+      const result = await api.patch<{ file: FileItem }>(`/api/files/${file.id}`, body);
+      onUpdated(result.file);
+      setEditOpen(false);
+      notify({ title: 'File settings updated' });
+    } catch (caught) {
+      setEditError(caught instanceof ApiError ? caught.message : 'Could not update file settings');
+    } finally {
+      setEditBusy(false);
+    }
+  }
 
   async function shorten() {
     if (!file) return;
@@ -72,6 +128,7 @@ export function FileDetail({
   }
 
   return (
+    <>
     <Modal
       open={Boolean(file)}
       onClose={onClose}
@@ -184,6 +241,10 @@ export function FileDetail({
                   )}
                   Shorten
                 </Button>
+                <Button type="button" variant="outline" size="sm" onClick={openEdit}>
+                  <Pencil className="size-3.5" aria-hidden="true" />
+                  Edit
+                </Button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -246,6 +307,8 @@ export function FileDetail({
                 />
                 <DetailRow icon={FileText} label="Type" value={file.mime} mono />
                 <DetailRow icon={FileImage} label="Stored as" value={file.name} mono />
+                {file.uploadIp ? <DetailRow icon={ShieldCheck} label="Upload IP" value={file.uploadIp} mono /> : null}
+                {file.viaPublic ? <DetailRow icon={ShieldCheck} label="Source" value="Public upload" /> : null}
               </dl>
 
               {file.maxViews > 0 ? (
@@ -290,6 +353,78 @@ export function FileDetail({
         </div>
       ) : null}
     </Modal>
+
+    <Modal
+      open={editOpen}
+      onClose={() => setEditOpen(false)}
+      title="Edit file settings"
+      description={file ? `${file.originalName} · changes apply immediately` : ''}
+      className="max-w-lg"
+    >
+      <form onSubmit={saveEdit} className="space-y-3">
+        <div>
+          <Label htmlFor="edit-original-name">Display / download name</Label>
+          <Input id="edit-original-name" value={editName} onChange={(event) => setEditName(event.target.value)} required />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="edit-expiry">Expiration</Label>
+            <Select id="edit-expiry" value={editExpiry} onChange={(event) => setEditExpiry(event.target.value)}>
+              <option value="keep">Keep current</option>
+              <option value="never">Never</option>
+              <option value="1h">1 hour</option>
+              <option value="1d">1 day</option>
+              <option value="7d">7 days</option>
+              <option value="30d">30 days</option>
+            </Select>
+          </div>
+          <div>
+            <Label htmlFor="edit-max-views" hint="0 = unlimited">Max views</Label>
+            <Input id="edit-max-views" type="number" min={0} value={editViews} onChange={(event) => setEditViews(event.target.value)} />
+          </div>
+        </div>
+        {isOwner ? (
+          <div>
+            <Label htmlFor="edit-folder">Folder</Label>
+            <Select id="edit-folder" value={editFolder} onChange={(event) => setEditFolder(event.target.value)}>
+              <option value="">No folder</option>
+              {folders.map((folder) => (
+                <option key={folder.id} value={folder.id}>{folder.name}</option>
+              ))}
+            </Select>
+          </div>
+        ) : null}
+        <div>
+          <Label htmlFor="edit-password" hint={file?.protected ? 'Currently protected' : 'Optional'}>
+            {file?.protected ? 'New password' : 'Password'}
+          </Label>
+          <Input
+            id="edit-password"
+            type="password"
+            autoComplete="new-password"
+            value={editPassword}
+            onChange={(event) => setEditPassword(event.target.value)}
+            placeholder={file?.protected ? 'Leave blank to keep current' : 'Optional password'}
+            disabled={editRemovePassword}
+          />
+        </div>
+        {file?.protected ? (
+          <label className="flex items-center justify-between gap-3 rounded-lg border border-border/40 bg-input/20 px-3 py-2.5">
+            <span className="text-xs font-medium">Remove password protection</span>
+            <Switch checked={editRemovePassword} onCheckedChange={setEditRemovePassword} label="Remove password" />
+          </label>
+        ) : null}
+        {editError ? <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{editError}</p> : null}
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="ghost" size="sm" onClick={() => setEditOpen(false)} disabled={editBusy}>Cancel</Button>
+          <Button type="submit" size="sm" disabled={editBusy}>
+            {editBusy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : null}
+            Save changes
+          </Button>
+        </div>
+      </form>
+    </Modal>
+    </>
   );
 }
 
