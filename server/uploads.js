@@ -686,22 +686,43 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
+function previewFontCss() {
+  let css = '';
+  try {
+    const assetDir = path.join(config.root, 'dist', 'assets');
+    const files = fs.readdirSync(assetDir);
+    const sans = files.find((name) => name.startsWith('geist-latin-wght-normal-'));
+    const mono = files.find((name) => name.startsWith('geist-mono-latin-wght-normal-'));
+    if (sans) {
+      css += `@font-face{font-family:"Geist";src:url("/assets/${sans}") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}`;
+    }
+    if (mono) {
+      css += `@font-face{font-family:"Geist Mono";src:url("/assets/${mono}") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}`;
+    }
+  } catch {
+    // Development builds without dist fall back to system fonts.
+  }
+  return css;
+}
+
 function passwordGate(name, message = '') {
   const title = escapeHtml(name);
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Protected file · Nimbus</title>
 <style>
-:root{color-scheme:dark;--bg:#101014;--card:#18181d;--border:#303038;--fg:#f2f2f4;--muted:#94949e;--amber:#e9a24b;--danger:#d45b5b}
-*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--fg);font-family:ui-sans-serif,system-ui,-apple-system,sans-serif}
-.card{width:min(420px,100%);background:rgba(24,24,29,.82);border:1px solid rgba(48,48,56,.7);border-radius:20px;padding:28px;box-shadow:0 24px 60px rgba(0,0,0,.28)}
-.brand{display:flex;align-items:center;gap:10px;margin-bottom:24px}.mark{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--amber);color:#16110a;font-weight:800}
-h1{font-size:19px;letter-spacing:-.02em;margin:0 0 6px}p{font-size:13px;line-height:1.55;color:var(--muted);margin:0 0 20px}
-label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:8px}
-input{width:100%;height:42px;border-radius:9px;border:1px solid var(--border);background:#141418;color:var(--fg);padding:0 12px;font:inherit;outline:none}
-input:focus{border-color:var(--amber);box-shadow:0 0 0 3px rgba(233,162,75,.15)}
-button{margin-top:12px;width:100%;height:42px;border-radius:9px;border:0;background:var(--amber);color:#17120b;font:600 13px ui-sans-serif,system-ui,sans-serif;cursor:pointer}
-.error{color:var(--danger);font-size:12px;margin:10px 0 0}.file{font-family:ui-monospace,monospace;font-size:11px;color:var(--muted);word-break:break-all}
+${previewFontCss()}
+:root{color-scheme:dark;--bg:oklch(0.09 0.01 260);--fg:oklch(0.95 0 0);--card:oklch(0.12 0.01 260);--muted:oklch(0.68 0.01 260);--line:oklch(0.25 0.01 260);--primary:oklch(0.75 0.15 55);--primary-fg:oklch(0.12 0.01 260)}
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(800px 520px at 78% -10%,color-mix(in oklch,var(--primary) 9%,transparent),transparent 65%),var(--bg);color:var(--fg);font-family:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.5}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;background-image:linear-gradient(to right,color-mix(in oklch,var(--line) 32%,transparent) 1px,transparent 1px),linear-gradient(to bottom,color-mix(in oklch,var(--line) 32%,transparent) 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(ellipse at 50% 0%,#000 0%,transparent 72%);opacity:.32}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;border-bottom:1px solid color-mix(in oklch,var(--line) 65%,transparent);background:color-mix(in oklch,var(--bg) 86%,transparent);backdrop-filter:blur(18px);position:sticky;top:0;z-index:2}
+.mark{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:9px;background:var(--primary);color:var(--primary-fg);font-weight:800}.brand{display:flex;align-items:center;gap:10px;min-width:0;font-weight:650;letter-spacing:-.025em}.brand svg{width:30px;height:30px;flex:none;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.25)}.brand-name{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.brand-sub{display:block;margin-top:1px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+.actions{display:flex;gap:7px;flex-wrap:wrap}.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;background:color-mix(in oklch,var(--card) 84%,transparent);color:var(--fg);padding:7px 10px;font-size:12px;font-weight:550;text-decoration:none}.btn:hover{background:color-mix(in oklch,var(--card) 100%,transparent)}.btn.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-fg);font-weight:700}.btn.primary:hover{filter:brightness(1.05)}
+main{width:min(1080px,100%);margin:0 auto;padding:22px 16px 60px}figure{margin:0;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 78%,transparent);overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.32);backdrop-filter:blur(10px)}
+img,video{display:block;width:100%;max-height:76dvh;object-fit:contain;background:oklch(0.07 0.01 260)}audio{width:calc(100% - 32px);margin:32px 16px}
+.document{display:grid;place-items:center;min-height:340px;gap:12px;background:oklch(0.07 0.01 260);color:var(--muted);text-align:center;padding:28px}.document span{display:grid;place-items:center;width:84px;height:104px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--primary);font-weight:800;font-size:18px;letter-spacing:.08em}.document p{max-width:90%;overflow-wrap:anywhere;color:var(--fg);font-weight:550}
+figcaption{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 16px;border-top:1px solid color-mix(in oklch,var(--line) 45%,transparent);font-size:12px;color:var(--muted)}figcaption strong{color:var(--fg);font-weight:600;overflow-wrap:anywhere}
+@media(max-width:600px){.bar{padding:9px 10px}.brand-sub{display:none}.brand svg{width:28px;height:28px}main{padding:10px 8px 32px}figure{border-radius:14px}.btn{padding:6px 8px;font-size:11px}}
 </style></head>
 <body><main class="card">
 <div class="brand"><div class="mark">N</div><strong>Nimbus</strong></div>
@@ -862,7 +883,7 @@ function serveStoredFile(req, res, next, { thumbnail = false } = {}) {
       targetId: file.id,
       ip: req.ip || req.socket?.remoteAddress || null,
       userAgent: req.headers['user-agent'] || null,
-      meta: { name: file.name, viaPublic: Boolean(file.uploaded_public) },
+      meta: { name: file.name, bytes: Number(file.size || 0), viaPublic: Boolean(file.uploaded_public) },
     });
   }
   res.sendFile(path.resolve(target), { dotfiles: 'allow' }, (error) => {
@@ -908,28 +929,31 @@ fileRouter.get('/p/:name', (req, res) => {
       : kind === 'audio'
         ? `<audio src="${raw}" controls></audio>`
         : `<div class="document"><span>${escapeHtml((file.ext || 'FILE').toUpperCase())}</span><p>${name}</p></div>`;
+  const siteName = escapeHtml(getSetting('site_name', 'Nimbus'));
   res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'");
+  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; media-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'");
   res.type('html').send(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${name} · Nimbus</title>
+<title>${name} · ${siteName}</title>
 <meta property="og:title" content="${name}">
 <meta property="og:type" content="${kind === 'image' ? 'image' : 'website'}">
 <meta property="og:image" content="${thumb}">
 <meta name="theme-color" content="#101014">
 <style>
-:root{color-scheme:dark;--bg:#101014;--card:#17171c;--line:#2c2c34;--fg:#f3f4f7;--muted:#9a9aa5;--accent:#d7ff63}
-*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(900px 600px at 75% 0,rgba(215,255,99,.07),transparent 60%),var(--bg);color:var(--fg);font-family:ui-sans-serif,system-ui,-apple-system,sans-serif}
-.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);background:rgba(16,16,20,.85);backdrop-filter:blur(14px);position:sticky;top:0;z-index:2}
-.brand{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:-.02em}.mark{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--accent);color:#11150b;font-weight:800}
-.actions{display:flex;gap:8px;flex-wrap:wrap}.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);padding:7px 10px;font-size:12px;text-decoration:none}.btn.primary{background:var(--accent);border-color:var(--accent);color:#11150b;font-weight:700}
-main{width:min(1100px,100%);margin:0 auto;padding:22px 16px 60px}figure{margin:0;border:1px solid var(--line);border-radius:18px;background:rgba(23,23,28,.72);overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.25)}
-img,video{display:block;width:100%;max-height:75dvh;object-fit:contain;background:#0b0b0e}audio{width:calc(100% - 32px);margin:32px 16px}
-.document{display:grid;place-items:center;min-height:320px;gap:10px;background:#0b0b0e;color:var(--muted);text-align:center;padding:24px}.document span{display:grid;place-items:center;width:82px;height:100px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--accent);font-weight:800;font-size:18px}.document p{max-width:90%;overflow-wrap:anywhere;color:var(--fg)}
-figcaption{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 16px;font-size:12px;color:var(--muted)}figcaption strong{color:var(--fg);font-weight:600;overflow-wrap:anywhere}
-@media(max-width:600px){.bar{padding:11px 12px}.brand span:last-child{display:none}main{padding:12px 10px 36px}.btn{padding:6px 8px;font-size:11px}}
+${previewFontCss()}
+:root{color-scheme:dark;--bg:oklch(0.09 0.01 260);--fg:oklch(0.95 0 0);--card:oklch(0.12 0.01 260);--muted:oklch(0.68 0.01 260);--line:oklch(0.25 0.01 260);--primary:oklch(0.75 0.15 55);--primary-fg:oklch(0.12 0.01 260)}
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(800px 520px at 78% -10%,color-mix(in oklch,var(--primary) 9%,transparent),transparent 65%),var(--bg);color:var(--fg);font-family:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.5}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;background-image:linear-gradient(to right,color-mix(in oklch,var(--line) 32%,transparent) 1px,transparent 1px),linear-gradient(to bottom,color-mix(in oklch,var(--line) 32%,transparent) 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(ellipse at 50% 0%,#000 0%,transparent 72%);opacity:.32}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;border-bottom:1px solid color-mix(in oklch,var(--line) 65%,transparent);background:color-mix(in oklch,var(--bg) 86%,transparent);backdrop-filter:blur(18px);position:sticky;top:0;z-index:2}
+.mark{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:9px;background:var(--primary);color:var(--primary-fg);font-weight:800}.brand{display:flex;align-items:center;gap:10px;min-width:0;font-weight:650;letter-spacing:-.025em}.brand svg{width:30px;height:30px;flex:none;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.25)}.brand-name{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.brand-sub{display:block;margin-top:1px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+.actions{display:flex;gap:7px;flex-wrap:wrap}.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;background:color-mix(in oklch,var(--card) 84%,transparent);color:var(--fg);padding:7px 10px;font-size:12px;font-weight:550;text-decoration:none}.btn:hover{background:color-mix(in oklch,var(--card) 100%,transparent)}.btn.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-fg);font-weight:700}.btn.primary:hover{filter:brightness(1.05)}
+main{width:min(1080px,100%);margin:0 auto;padding:22px 16px 60px}figure{margin:0;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 78%,transparent);overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.32);backdrop-filter:blur(10px)}
+img,video{display:block;width:100%;max-height:76dvh;object-fit:contain;background:oklch(0.07 0.01 260)}audio{width:calc(100% - 32px);margin:32px 16px}
+.document{display:grid;place-items:center;min-height:340px;gap:12px;background:oklch(0.07 0.01 260);color:var(--muted);text-align:center;padding:28px}.document span{display:grid;place-items:center;width:84px;height:104px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--primary);font-weight:800;font-size:18px;letter-spacing:.08em}.document p{max-width:90%;overflow-wrap:anywhere;color:var(--fg);font-weight:550}
+figcaption{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 16px;border-top:1px solid color-mix(in oklch,var(--line) 45%,transparent);font-size:12px;color:var(--muted)}figcaption strong{color:var(--fg);font-weight:600;overflow-wrap:anywhere}
+@media(max-width:600px){.bar{padding:9px 10px}.brand-sub{display:none}.brand svg{width:28px;height:28px}main{padding:10px 8px 32px}figure{border-radius:14px}.btn{padding:6px 8px;font-size:11px}}
 </style></head>
-<body><header class="bar"><div class="brand"><span class="mark">N</span><span>Nimbus</span></div><div class="actions"><a class="btn" href="${raw}">Raw file</a><a class="btn primary" href="${raw}" download>Download</a></div></header>
+<body><header class="bar"><div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#e9a24b"/><g transform="translate(14 14) scale(1.5)" fill="none" stroke="#1b140b" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/></g></svg><div><span class="brand-name">${siteName}</span><span class="brand-sub">File preview</span></div></div><div class="actions"><a class="btn" href="${raw}">Raw file</a><a class="btn primary" href="${raw}" download>Download</a></div></header>
 <main><figure>${media}<figcaption><strong>${name}</strong><span>${escapeHtml(formatBytes(file.size))}${file.views ? ` · ${file.views} views` : ''}</span></figcaption></figure></main></body></html>`);
 });
 
