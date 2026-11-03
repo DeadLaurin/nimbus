@@ -37,6 +37,11 @@ const BLANK_PREFS: UserPreferences = {
   default_max_views: 0,
   default_folder_id: '',
   default_private: false,
+  default_link_mode: 'raw',
+  copy_after_upload: true,
+  compress_images: 'off',
+  filename_mode: 'random',
+  strip_metadata: true,
 };
 
 type ConfirmTarget =
@@ -89,7 +94,7 @@ function NimbusApp() {
   const [kind, setKind] = useState('all');
   const [folder, setFolder] = useState('');
   const [sort, setSort] = useState('newest');
-  const [ownerFilter, setOwnerFilter] = useState('all');
+  const [ownerFilter, setOwnerFilter] = useState('me');
   const [view, setView] = useState<LibraryView>(() => {
     const saved = localStorage.getItem('nimbus_view');
     return saved === 'list' ? 'list' : 'grid';
@@ -432,7 +437,8 @@ function NimbusApp() {
   async function onUploaded(uploaded: FileItem[]) {
     setDataRev((value) => value + 1);
     let copied = false;
-    if (uploaded[0]?.url) {
+    const shouldCopy = user ? user.preferences.copy_after_upload !== false : true;
+    if (shouldCopy && uploaded[0]?.url) {
       try {
         await copyText(uploaded[0].shareUrl || uploaded[0].url);
         copied = true;
@@ -446,6 +452,8 @@ function NimbusApp() {
       title: `${uploaded.length} file${uploaded.length === 1 ? '' : 's'} uploaded`,
       description: copied
         ? 'The first share link is in your clipboard.'
+        : !shouldCopy
+          ? 'Your links are ready in the upload dialog.'
         : uploaded.length === 1
           ? uploaded[0].shareUrl || uploaded[0].url
           : `${uploaded[0].shareUrl || uploaded[0].url} and ${uploaded.length - 1} more`,
@@ -711,7 +719,7 @@ function NimbusApp() {
         ) : null}
       </div>
 
-      <Footer version={bootstrap?.version || '0.4.1'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
+      <Footer version={bootstrap?.version || '0.5.0'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
 
       <UploadDialog
         open={uploadOpen}

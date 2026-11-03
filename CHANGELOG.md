@@ -3,6 +3,36 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-11-03
+
+### Added
+
+- Upload defaults now cover the share-link mode (raw or preview), automatic
+  copy-after-upload, image compression, stored filename mode, and metadata
+  stripping. Raw links, copy enabled, random filenames, no compression, and
+  metadata stripping are the defaults.
+- Per-user statistics are shown as charts for uploads, views, and volume.
+- Server-wide admin statistics include users, files, all-time views, storage,
+  logged bandwidth served, seven-day activity charts, per-account totals, and
+  most-viewed files.
+- Per-user backups alongside full-server backups. User snapshots include their
+  database rows, uploads, thumbnails, and avatar.
+- Admin library defaults to the administrator's own files, with an explicit
+  **All users** switch and owner search/filter.
+
+### Changed
+
+- Preview pages now use Nimbus's actual brand mark, Geist fonts, amber/dark color
+  tokens, glass surfaces, and matching buttons.
+- `shareUrl` follows the account's raw/preview preference; raw remains the
+  default and preview links stay available in file details.
+- Statistics series now include daily views and admin bandwidth data.
+
+### Fixed
+
+- Protected-file pages use the same Geist typography and CSP font loading as
+  previews.
+
 ## [0.4.1] - 2026-11-03
 
 ### Fixed

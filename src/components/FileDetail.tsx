@@ -212,7 +212,7 @@ export function FileDetail({
 
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <a
-                  href={file.shareUrl || file.url}
+                  href={file.previewUrl || file.url}
                   target="_blank"
                   rel="noreferrer"
                   className={buttonStyles({ variant: 'outline', size: 'sm' })}

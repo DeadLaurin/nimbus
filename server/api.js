@@ -154,6 +154,22 @@ apiRouter.get('/stats', requireAuth, (req, res) => {
     )
     .all(...values, start.toISOString());
   const byDay = new Map(seriesRows.map((row) => [row.day, row]));
+  const viewRows = all
+    ? db
+        .prepare(
+          `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS views
+           FROM audit_log WHERE action = 'file.view' AND created_at >= ? GROUP BY day`,
+        )
+        .all(start.toISOString())
+    : db
+        .prepare(
+          `SELECT substr(a.created_at, 1, 10) AS day, COUNT(*) AS views
+           FROM audit_log a JOIN files f ON f.id = a.target_id
+           WHERE a.action = 'file.view' AND f.user_id = ? AND f.uploaded_public = 0
+             AND a.created_at >= ? GROUP BY day`,
+        )
+        .all(req.user.id, start.toISOString());
+  const viewsByDay = new Map(viewRows.map((row) => [row.day, row]));
   const series = [];
   for (let index = 0; index < 7; index += 1) {
     const date = new Date(start.getTime() + index * 86_400_000);
@@ -164,6 +180,7 @@ apiRouter.get('/stats', requireAuth, (req, res) => {
       label: date.toLocaleDateString('en-US', { weekday: 'short' }),
       count: Number(row?.count || 0),
       bytes: Number(row?.bytes || 0),
+      views: Number(viewsByDay.get(key)?.views || 0),
     });
   }
 

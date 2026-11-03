@@ -90,9 +90,9 @@ export function UploadDialog({
     setMaxViews(defaults.default_max_views ? String(defaults.default_max_views) : '');
     setPassword('');
     setFolderId(defaults.default_folder_id || '');
-    setFilenameMode('random');
-    setStripMetadata(true);
-    setCompress('off');
+    setFilenameMode(defaults.filename_mode === 'original' ? 'original' : 'random');
+    setStripMetadata(defaults.strip_metadata !== false);
+    setCompress(['balanced', 'small'].includes(defaults.compress_images) ? defaults.compress_images : 'off');
   }, [open, initialFiles, defaults]);
 
   const totalBytes = useMemo(

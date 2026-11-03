@@ -26,8 +26,9 @@ instance is served.
 - Per-user upload defaults so every upload does not need to be reconfigured.
 - Editable sharing settings after upload: password set/change/remove, expiry, max
   views, folder, and download name.
-- Upload-time image compression, original/random stored filenames, and an
-  explicit metadata-strip toggle with privacy-safe defaults.
+- Upload defaults for raw/preview links, copy-after-upload, image compression,
+  original/random stored filenames, and metadata stripping. Defaults are raw
+  links, copy on, random filenames, no compression, and metadata stripping on.
 - Raw and embedded preview links for every file, with an admin switch to always
   serve raw files instead.
 - Automatic clipboard copy after upload, plus a mobile-friendly link dialog.
@@ -52,9 +53,12 @@ instance is served.
 - Upload source IP stored with every file and visible to administrators.
 - **Lockdown mode** to block non-admin access, public uploads, registration, and
   public file links instantly.
-- Personal usage statistics, reports, and API/client management inside the user
-  profile; global statistics stay admin-only.
+- Personal statistics charts (uploads, views, volume), reports, and API/client
+  management inside the user profile; a separate admin Statistics tab shows the
+  whole server, every account, bandwidth, and most-viewed files.
 - Profile pictures with processed square WebP avatars.
+- Admin library defaults to the admin's own files, with an all-users switch and
+  cross-user search.
 
 ### Security
 
@@ -364,7 +368,7 @@ Managed Caddy can be selected in the first-run wizard in both modes.
 ```bash
 npm run dev        # API + Vite with HMR
 npm run build      # production bundle
-npm test           # 25 API/security/operations tests
+npm test           # 27 API/security/operations tests
 npx tsc --noEmit   # frontend types
 ```
 

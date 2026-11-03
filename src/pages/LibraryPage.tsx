@@ -30,7 +30,7 @@ import {
   formatNumber,
   plural,
 } from '../lib/utils';
-import { Badge, Button, EmptyState, Input, Segmented, Select, Spinner } from '../components/ui';
+import { Badge, Button, EmptyState, Input, Segmented, Select, Spinner, Switch } from '../components/ui';
 import { FileCard, FileRow } from '../components/FileCard';
 
 export type LibraryView = 'grid' | 'list';
@@ -130,7 +130,7 @@ export function LibraryPage({
     acceptFiles(event.dataTransfer.files);
   }
 
-  const filtering = Boolean(query) || kind !== 'all' || Boolean(folder) || sort !== 'newest' || Boolean(ownerFilter && ownerFilter !== 'all');
+  const filtering = Boolean(query) || kind !== 'all' || Boolean(folder) || sort !== 'newest' || Boolean(ownerFilter && ownerFilter !== 'all' && ownerFilter !== 'me');
   const showAdvanced = !declutter || advancedOpen;
 
   return (
@@ -352,6 +352,7 @@ export function LibraryPage({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {isAdmin ? (
+              <>
               <div className="relative">
                 <Users
                   className="pointer-events-none absolute left-2.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground"
@@ -363,8 +364,8 @@ export function LibraryPage({
                   className="h-8 min-w-32 pl-7 text-xs"
                   aria-label="Filter by owner"
                 >
-                  <option value="all">All owners</option>
                   <option value="me">My files</option>
+                  <option value="all">All users</option>
                   {owners.map((owner) => (
                     <option key={owner.id} value={owner.id}>
                       {owner.username}
@@ -372,6 +373,15 @@ export function LibraryPage({
                   ))}
                 </Select>
               </div>
+              <label className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/40 bg-input/20 px-2.5 text-2xs font-medium text-muted-foreground">
+                <Switch
+                  checked={ownerFilter === 'all'}
+                  onCheckedChange={(value) => onOwner(value ? 'all' : 'me')}
+                  label="Show all users"
+                />
+                All users
+              </label>
+              </>
             ) : null}
             <div className="relative">
               <FolderOpen

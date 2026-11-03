@@ -704,6 +704,154 @@ adminRouter.get('/audit', (req, res) => {
   });
 });
 
+// ---- Server statistics ----------------------------------------------------
+
+adminRouter.get('/stats', (req, res) => {
+  const days = 7;
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() - (days - 1));
+  start.setUTCHours(0, 0, 0, 0);
+  const startIso = start.toISOString();
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const todayIso = today.toISOString();
+
+  const totals = db
+    .prepare(
+      `SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes, COALESCE(SUM(views), 0) AS views
+       FROM files WHERE expires_at IS NULL OR expires_at > ?`,
+    )
+    .get(nowIso());
+  const users = db
+    .prepare(
+      `SELECT COUNT(*) AS total,
+        SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active,
+        SUM(CASE WHEN role = 'admin' THEN 1 ELSE 0 END) AS admins
+       FROM users`,
+    )
+    .get();
+  const todayRow = db
+    .prepare(
+      `SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes
+       FROM files WHERE created_at >= ?`,
+    )
+    .get(todayIso);
+  const bandwidth = db
+    .prepare(
+      `SELECT COALESCE(SUM(CAST(json_extract(meta, '$.bytes') AS INTEGER)), 0) AS bytes
+       FROM audit_log WHERE action = 'file.view'`,
+    )
+    .get();
+  const bandwidth7d = db
+    .prepare(
+      `SELECT COALESCE(SUM(CAST(json_extract(meta, '$.bytes') AS INTEGER)), 0) AS bytes
+       FROM audit_log WHERE action = 'file.view' AND created_at >= ?`,
+    )
+    .get(startIso);
+
+  const fileRows = db
+    .prepare(
+      `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS count, COALESCE(SUM(size), 0) AS bytes
+       FROM files WHERE created_at >= ? GROUP BY day`,
+    )
+    .all(startIso);
+  const viewRows = db
+    .prepare(
+      `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS views,
+        COALESCE(SUM(CAST(json_extract(meta, '$.bytes') AS INTEGER)), 0) AS bandwidth
+       FROM audit_log WHERE action = 'file.view' AND created_at >= ? GROUP BY day`,
+    )
+    .all(startIso);
+  const filesByDay = new Map(fileRows.map((row) => [row.day, row]));
+  const viewsByDay = new Map(viewRows.map((row) => [row.day, row]));
+  const series = [];
+  for (let index = 0; index < days; index += 1) {
+    const date = new Date(start.getTime() + index * 86_400_000);
+    const key = date.toISOString().slice(0, 10);
+    const fileRow = filesByDay.get(key);
+    const viewRow = viewsByDay.get(key);
+    series.push({
+      day: key,
+      label: date.toLocaleDateString('en-US', { weekday: 'short' }),
+      count: Number(fileRow?.count || 0),
+      bytes: Number(fileRow?.bytes || 0),
+      views: Number(viewRow?.views || 0),
+      bandwidth: Number(viewRow?.bandwidth || 0),
+    });
+  }
+
+  const perUser = db
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, u.role, u.status, u.quota_bytes,
+        u.avatar, u.avatar_updated_at,
+        COUNT(f.id) AS files, COALESCE(SUM(f.size), 0) AS bytes, COALESCE(SUM(f.views), 0) AS views
+       FROM users u
+       LEFT JOIN files f ON f.user_id = u.id AND (f.expires_at IS NULL OR f.expires_at > ?)
+       GROUP BY u.id ORDER BY views DESC, bytes DESC`,
+    )
+    .all(nowIso());
+  const bandwidthByUser = new Map(
+    db
+      .prepare(
+        `SELECT f.user_id AS owner_id,
+          COALESCE(SUM(CAST(json_extract(a.meta, '$.bytes') AS INTEGER)), 0) AS bandwidth
+         FROM audit_log a JOIN files f ON f.id = a.target_id
+         WHERE a.action = 'file.view' GROUP BY f.user_id`,
+      )
+      .all()
+      .map((row) => [row.owner_id, Number(row.bandwidth || 0)]),
+  );
+  const topFiles = db
+    .prepare(
+      `SELECT f.id, f.name, f.original_name, f.mime, f.ext, f.size, f.views, u.username AS owner_name
+       FROM files f JOIN users u ON u.id = f.user_id
+       WHERE f.expires_at IS NULL OR f.expires_at > ?
+       ORDER BY f.views DESC, f.size DESC LIMIT 10`,
+    )
+    .all(nowIso());
+
+  res.json({
+    totals: {
+      users: Number(users.total || 0),
+      activeUsers: Number(users.active || 0),
+      admins: Number(users.admins || 0),
+      files: Number(totals.files || 0),
+      bytes: Number(totals.bytes || 0),
+      views: Number(totals.views || 0),
+      todayFiles: Number(todayRow.files || 0),
+      todayBytes: Number(todayRow.bytes || 0),
+      bandwidthBytes: Number(bandwidth.bytes || 0),
+      bandwidth7d: Number(bandwidth7d.bytes || 0),
+    },
+    series,
+    users: perUser.map((row) => ({
+      id: row.id,
+      username: row.username,
+      displayName: row.display_name,
+      role: row.role,
+      status: row.status,
+      quotaBytes: Number(row.quota_bytes || 0),
+      files: Number(row.files || 0),
+      bytes: Number(row.bytes || 0),
+      views: Number(row.views || 0),
+      bandwidth: bandwidthByUser.get(row.id) || 0,
+      avatarUrl: row.avatar
+        ? `/api/avatars/${encodeURIComponent(row.id)}?v=${encodeURIComponent(row.avatar_updated_at || '1')}`
+        : null,
+    })),
+    topFiles: topFiles.map((row) => ({
+      id: row.id,
+      name: row.name,
+      originalName: row.original_name,
+      mime: row.mime,
+      ext: row.ext,
+      size: Number(row.size || 0),
+      views: Number(row.views || 0),
+      ownerName: row.owner_name,
+    })),
+  });
+});
+
 // ---- Logs ----------------------------------------------------------------
 
 adminRouter.get('/logs', (req, res) => {

@@ -479,6 +479,45 @@ test('backups create, list, download, and delete', async () => {
   assert.equal(del.status, 200);
 });
 
+test('per-user backups create, download, and delete', async () => {
+  const create = await json(`/api/admin/backups/user/${aliceId}`, {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ label: 'alice' }),
+  });
+  assert.equal(create.response.status, 201);
+  assert.match(create.body.backup.name, /-user-alice/);
+  assert.equal(create.body.backup.manifest.kind, 'user');
+  assert.equal(create.body.backup.manifest.user.id, aliceId);
+  const download = await api(`/api/admin/backups/${encodeURIComponent(create.body.backup.name)}/download`, {
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(download.status, 200);
+  assert.ok(Number(download.headers.get('content-length') || 0) > 100);
+  const del = await api(`/api/admin/backups/${encodeURIComponent(create.body.backup.name)}`, {
+    method: 'DELETE',
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(del.response?.status || del.status, 200);
+});
+
+test('server-wide and personal statistics include views and charts', async () => {
+  const view = await api(new URL(aliceFileUrl).pathname);
+  assert.equal(view.status, 200);
+  const stats = await json('/api/admin/stats', { headers: { cookie: adminCookie } });
+  assert.equal(stats.response.status, 200);
+  assert.ok(stats.body.totals.users >= 2);
+  assert.ok(stats.body.totals.files >= 1);
+  assert.equal(stats.body.series.length, 7);
+  assert.ok(stats.body.series.some((point) => point.views > 0));
+  assert.ok(stats.body.users.some((user) => user.username === 'alice'));
+  assert.ok(Array.isArray(stats.body.topFiles));
+  const personal = await json('/api/stats?scope=mine', { headers: { cookie: aliceCookie } });
+  assert.equal(personal.response.status, 200);
+  assert.equal(personal.body.series.length, 7);
+  assert.equal(personal.body.scope, 'mine');
+});
+
 test('site settings, logs, caddy status, and update guard are admin-only', async () => {
   const denied = await api('/api/admin/settings', { headers: { cookie: aliceCookie } });
   assert.equal(denied.status, 403);
@@ -742,6 +781,12 @@ test('eight-character passwords are accepted', async () => {
 
 
 test('original filenames and preview links work, and preview pages can be disabled', async () => {
+  const preference = await json('/api/auth/preferences', {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ default_link_mode: 'preview' }),
+  });
+  assert.equal(preference.response.status, 200);
   const form = new FormData();
   form.append('file', new Blob([png], { type: 'image/png' }), 'named-upload.png');
   const uploaded = await json('/api/upload', {
@@ -783,6 +828,11 @@ test('original filenames and preview links work, and preview pages can be disabl
     method: 'PATCH',
     headers: auth(adminCookie, { 'content-type': 'application/json' }),
     body: JSON.stringify({ preview_pages: true }),
+  });
+  await json('/api/auth/preferences', {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ default_link_mode: 'raw' }),
   });
   await api(`/api/files/${file.id}`, {
     method: 'DELETE',

@@ -4,6 +4,11 @@ export interface UserPreferences {
   default_max_views: number;
   default_folder_id: string;
   default_private: boolean;
+  default_link_mode: 'raw' | 'preview';
+  copy_after_upload: boolean;
+  compress_images: 'off' | 'balanced' | 'small';
+  filename_mode: 'random' | 'original';
+  strip_metadata: boolean;
 }
 
 export interface User {
@@ -57,6 +62,55 @@ export interface StatsPoint {
   label: string;
   count: number;
   bytes: number;
+  views: number;
+}
+
+export interface AdminStatsPoint {
+  day: string;
+  label: string;
+  count: number;
+  bytes: number;
+  views: number;
+  bandwidth: number;
+}
+
+export interface AdminServerStats {
+  totals: {
+    users: number;
+    activeUsers: number;
+    admins: number;
+    files: number;
+    bytes: number;
+    views: number;
+    todayFiles: number;
+    todayBytes: number;
+    bandwidthBytes: number;
+    bandwidth7d: number;
+  };
+  series: AdminStatsPoint[];
+  users: {
+    id: string;
+    username: string;
+    displayName: string | null;
+    role: string;
+    status: string;
+    quotaBytes: number;
+    files: number;
+    bytes: number;
+    views: number;
+    bandwidth: number;
+    avatarUrl: string | null;
+  }[];
+  topFiles: {
+    id: string;
+    name: string;
+    originalName: string;
+    mime: string;
+    ext: string;
+    size: number;
+    views: number;
+    ownerName: string;
+  }[];
 }
 
 export interface Stats {

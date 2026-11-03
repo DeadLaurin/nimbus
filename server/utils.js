@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { absoluteUrl } from './site.js';
-import { getSetting } from './db.js';
+import { getSetting, getUserPreferences } from './db.js';
 
 const MIME_BY_EXT = {
   avif: 'image/avif',
@@ -152,6 +152,10 @@ export function serializeFile(req, file, extra = {}) {
   const rawUrl = extra.domain ? `${extra.domain}${pathname}` : absoluteUrl(req, pathname);
   const previewPath = `/p/${encodeURIComponent(file.name)}`;
   const previewEnabled = getSetting('preview_pages', '1') !== '0';
+  const prefs = req.user?.id
+    ? (req._nimbusPreferences ||= getUserPreferences(req.user.id))
+    : null;
+  const preferPreview = prefs?.default_link_mode === 'preview';
   const previewUrl = previewEnabled
     ? extra.domain
       ? `${extra.domain}${previewPath}`
@@ -171,7 +175,7 @@ export function serializeFile(req, file, extra = {}) {
     url: rawUrl,
     rawUrl,
     previewUrl,
-    shareUrl: previewUrl || rawUrl,
+    shareUrl: preferPreview && previewUrl ? previewUrl : rawUrl,
     path: pathname,
     thumbnailUrl: thumb ? absoluteUrl(req, thumb) : null,
     createdAt: file.created_at,

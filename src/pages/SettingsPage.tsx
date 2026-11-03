@@ -39,6 +39,7 @@ import type {
 import { api, ApiError } from '../lib/api';
 import { ApiPage } from './ApiPage';
 import { ReportsPage } from './ReportsPage';
+import { StatsChart } from '../components/StatsChart';
 import { cn, copyText, formatBytes, formatDate } from '../lib/utils';
 import {
   Badge,
@@ -126,6 +127,11 @@ export function SettingsPage({
   const [defaultExpiry, setDefaultExpiry] = useState(user.preferences.default_expiry || '');
   const [defaultViews, setDefaultViews] = useState(String(user.preferences.default_max_views || 0));
   const [defaultFolder, setDefaultFolder] = useState(user.preferences.default_folder_id || '');
+  const [linkMode, setLinkMode] = useState(user.preferences.default_link_mode || 'raw');
+  const [copyAfter, setCopyAfter] = useState(user.preferences.copy_after_upload !== false);
+  const [compression, setCompression] = useState(user.preferences.compress_images || 'off');
+  const [filenameMode, setFilenameMode] = useState(user.preferences.filename_mode || 'random');
+  const [stripMetadata, setStripMetadata] = useState(user.preferences.strip_metadata !== false);
   const [defaultsBusy, setDefaultsBusy] = useState(false);
   const [defaultsMessage, setDefaultsMessage] = useState('');
   const [declutterBusy, setDeclutterBusy] = useState(false);
@@ -180,6 +186,11 @@ export function SettingsPage({
     setDefaultExpiry(user.preferences.default_expiry || '');
     setDefaultViews(String(user.preferences.default_max_views || 0));
     setDefaultFolder(user.preferences.default_folder_id || '');
+    setLinkMode(user.preferences.default_link_mode || 'raw');
+    setCopyAfter(user.preferences.copy_after_upload !== false);
+    setCompression(user.preferences.compress_images || 'off');
+    setFilenameMode(user.preferences.filename_mode || 'random');
+    setStripMetadata(user.preferences.strip_metadata !== false);
   }, [user]);
 
   useEffect(() => {
@@ -254,6 +265,11 @@ export function SettingsPage({
         default_expiry: defaultExpiry,
         default_max_views: Number(defaultViews) || 0,
         default_folder_id: defaultFolder,
+        default_link_mode: linkMode,
+        copy_after_upload: copyAfter,
+        compress_images: compression,
+        filename_mode: filenameMode,
+        strip_metadata: stripMetadata,
       });
       setDefaultsMessage('Upload defaults saved.');
     } catch (caught) {
@@ -601,21 +617,9 @@ export function SettingsPage({
             </div>
           </section>
           <section className="glass-card rounded-2xl">
-            <SectionHeader icon={BarChart3} title="Last seven days" subtitle="Uploads and bytes added each day." />
-            <div className="space-y-2.5 p-4">
-              {(stats?.series || []).map((point) => {
-                const max = Math.max(1, ...(stats?.series || []).map((item) => item.count));
-                return (
-                  <div key={point.day} className="grid grid-cols-[38px_minmax(0,1fr)_90px] items-center gap-2 text-2xs">
-                    <span className="text-muted-foreground">{point.label}</span>
-                    <div className="h-2 overflow-hidden rounded-full bg-secondary">
-                      <div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(2, (point.count / max) * 100)}%` }} />
-                    </div>
-                    <span className="text-right text-muted-foreground">{point.count} · {formatBytes(point.bytes)}</span>
-                  </div>
-                );
-              })}
-              {!stats ? <p className="py-4 text-center text-xs text-muted-foreground">Loading statistics…</p> : null}
+            <SectionHeader icon={BarChart3} title="Last seven days" subtitle="Uploads, views, and volume at a glance." />
+            <div className="p-4">
+              <StatsChart series={stats?.series || []} />
             </div>
           </section>
         </div>
@@ -687,6 +691,41 @@ export function SettingsPage({
                     </option>
                   ))}
                 </Select>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="default-link-mode">Default share link</Label>
+                  <Select id="default-link-mode" value={linkMode} onChange={(event) => setLinkMode(event.target.value as 'raw' | 'preview')}>
+                    <option value="raw">Raw file URL</option>
+                    <option value="preview">Embedded preview page</option>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="default-compression">Image compression</Label>
+                  <Select id="default-compression" value={compression} onChange={(event) => setCompression(event.target.value as 'off' | 'balanced' | 'small')}>
+                    <option value="off">Off — original quality</option>
+                    <option value="balanced">Balanced — WebP 82%</option>
+                    <option value="small">Small — WebP 65%</option>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="default-filename">Stored filename</Label>
+                  <Select id="default-filename" value={filenameMode} onChange={(event) => setFilenameMode(event.target.value as 'random' | 'original')}>
+                    <option value="random">Random name</option>
+                    <option value="original">Original filename</option>
+                  </Select>
+                </div>
+                <label className="flex items-center justify-between gap-3 self-end rounded-lg border border-border/40 bg-input/20 px-3 py-2.5">
+                  <span className="text-xs font-medium">Copy link after upload</span>
+                  <Switch checked={copyAfter} onCheckedChange={setCopyAfter} label="Copy link after upload" />
+                </label>
+                <label className="flex items-center justify-between gap-3 rounded-lg border border-border/40 bg-input/20 px-3 py-2.5 sm:col-span-2">
+                  <span>
+                    <span className="block text-xs font-medium">Strip metadata by default</span>
+                    <span className="mt-0.5 block text-2xs text-muted-foreground">Removes EXIF, GPS, and camera information from uploaded images.</span>
+                  </span>
+                  <Switch checked={stripMetadata} onCheckedChange={setStripMetadata} label="Strip metadata by default" />
+                </label>
               </div>
               {defaultsMessage ? (
                 <p className="rounded-md border border-border/40 bg-input/20 px-3 py-2 text-xs text-muted-foreground">

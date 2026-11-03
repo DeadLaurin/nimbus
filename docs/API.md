@@ -236,7 +236,7 @@ Rules:
 | `GET` | `/p/:name` | Embedded preview page (redirects raw when disabled) |
 | `PATCH` | `/api/files/:id` | Edit name, password, expiry, max views, folder |
 | `DELETE` | `/api/files/:id` | Owner or admin only |
-| `GET` | `/api/stats` | `?scope=all` accepted for admins |
+| `GET` | `/api/stats` | Personal stats; admins can request `?scope=all` |
 | `GET` | `/api/config` | Effective user limits and preferences |
 | `GET` | `/api/quota` | Current usage vs quota |
 
@@ -313,6 +313,7 @@ All `/api/admin/*` routes require an administrator session or token.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/admin/overview` | Totals, recent accounts, recent files |
+| `GET` | `/api/admin/stats` | Server-wide totals, charts, per-user totals, bandwidth, top files |
 | `GET` | `/api/admin/users` | List/search/filter by role/status |
 | `POST` | `/api/admin/users` | Create account |
 | `GET` | `/api/admin/users/:id` | Account + recent files |
@@ -366,20 +367,26 @@ public file/short-link delivery. `invites_enabled` toggles self-registration.
 
 `GET /api/admin/settings` and `PATCH /api/admin/settings` manage site name, site
 URL, max users, default account limits, public uploads and their limits, invites,
-lockdown mode, backups, and update toggles. Secrets are not returned.
+preview pages, lockdown mode, backups, and update toggles. Secrets are not returned.
+
+Per-user upload preferences include `default_link_mode` (`raw|preview`),
+`copy_after_upload`, `compress_images` (`off|balanced|small`), `filename_mode`
+(`random|original`), and `strip_metadata`.
 
 ### Backups
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/admin/backups` | List + settings |
-| `POST` | `/api/admin/backups` | Create snapshot |
+| `POST` | `/api/admin/backups` | Create full-server snapshot |
+| `POST` | `/api/admin/backups/user/:id` | Create a single-user snapshot |
 | `GET` | `/api/admin/backups/:name/download` | Download tarball |
 | `DELETE` | `/api/admin/backups/:name` | Delete snapshot |
 | `POST` | `/api/admin/backups/prune` | Apply retention now |
 
-Snapshots contain `manifest.json`, `nimbus.db`, `uploads/`, and `thumbnails/`.
-Sessions and pending auth challenges are removed.
+Snapshots contain `manifest.json`, `nimbus.db`, `uploads/`, `thumbnails/`, and
+`avatars/`. User snapshots contain only that account's rows and assets. Sessions
+and pending auth challenges are removed.
 
 ### Managed Caddy
 

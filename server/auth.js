@@ -669,7 +669,18 @@ authRouter.get('/preferences', requireAuth, (req, res) => {
 });
 
 authRouter.patch('/preferences', requireAuth, (req, res) => {
-  const allowed = ['declutter', 'default_expiry', 'default_max_views', 'default_folder_id', 'default_private'];
+  const allowed = [
+    'declutter',
+    'default_expiry',
+    'default_max_views',
+    'default_folder_id',
+    'default_private',
+    'default_link_mode',
+    'copy_after_upload',
+    'compress_images',
+    'filename_mode',
+    'strip_metadata',
+  ];
   const changes = {};
   for (const key of allowed) {
     if (key in (req.body || {})) changes[key] = req.body[key];
@@ -682,6 +693,17 @@ authRouter.patch('/preferences', requireAuth, (req, res) => {
     ? String(next.default_expiry)
     : '';
   next.default_folder_id = String(next.default_folder_id || '');
+  next.default_link_mode = ['raw', 'preview'].includes(String(next.default_link_mode))
+    ? String(next.default_link_mode)
+    : 'raw';
+  next.compress_images = ['off', 'balanced', 'small'].includes(String(next.compress_images))
+    ? String(next.compress_images)
+    : 'off';
+  next.filename_mode = ['random', 'original'].includes(String(next.filename_mode))
+    ? String(next.filename_mode)
+    : 'random';
+  next.copy_after_upload = Boolean(next.copy_after_upload);
+  next.strip_metadata = Boolean(next.strip_metadata);
   if (next.default_folder_id) {
     const folder = db
       .prepare('SELECT id FROM folders WHERE id = ? AND user_id = ?')

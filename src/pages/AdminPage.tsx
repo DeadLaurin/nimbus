@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Archive,
   Ban,
+  BarChart3,
   Check,
   ChevronRight,
   Database,
@@ -35,6 +36,7 @@ import { api, ApiError } from '../lib/api';
 import type {
   AdminOverview,
   AdminReport,
+  AdminServerStats,
   AdminSettings,
   AdminUser,
   AuditEntry,
@@ -47,6 +49,7 @@ import type {
   User,
 } from '../lib/types';
 import { cn, formatBytes, formatDate, timeAgo } from '../lib/utils';
+import { StatsChart } from '../components/StatsChart';
 import {
   Badge,
   Button,
@@ -66,7 +69,7 @@ import {
   useToast,
 } from '../components/ui';
 
-type AdminTab = 'overview' | 'users' | 'invites' | 'audit' | 'reports' | 'backups' | 'server' | 'logs' | 'settings';
+type AdminTab = 'overview' | 'users' | 'invites' | 'statistics' | 'audit' | 'reports' | 'backups' | 'server' | 'logs' | 'settings';
 
 export function AdminPage({
   user,
@@ -98,7 +101,7 @@ export function AdminPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '0.4.1'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '0.5.0'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner
@@ -118,6 +121,7 @@ export function AdminPage({
           { value: 'overview', label: 'Overview', icon: <Layers className="size-3.5" aria-hidden="true" /> },
           { value: 'users', label: 'Users', icon: <Users className="size-3.5" aria-hidden="true" /> },
           { value: 'invites', label: 'Invites', icon: <KeyRound className="size-3.5" aria-hidden="true" /> },
+          { value: 'statistics', label: 'Statistics', icon: <BarChart3 className="size-3.5" aria-hidden="true" /> },
           { value: 'audit', label: 'Audit', icon: <ScrollText className="size-3.5" aria-hidden="true" /> },
           { value: 'reports', label: 'Reports', icon: <Flag className="size-3.5" aria-hidden="true" /> },
           { value: 'backups', label: 'Backups', icon: <Archive className="size-3.5" aria-hidden="true" /> },
@@ -130,6 +134,7 @@ export function AdminPage({
       {tab === 'overview' ? <OverviewTab onTab={setTab} onNavigate={onNavigate} /> : null}
       {tab === 'users' ? <UsersTab currentUser={user} onChanged={onDataChanged} onViewUserFiles={onViewUserFiles} /> : null}
       {tab === 'invites' ? <InvitesTab /> : null}
+      {tab === 'statistics' ? <StatisticsTab onViewUserFiles={onViewUserFiles} /> : null}
       {tab === 'audit' ? <AuditTab /> : null}
       {tab === 'reports' ? <ReportsTab onChanged={onDataChanged} /> : null}
       {tab === 'backups' ? <BackupsTab /> : null}
@@ -332,6 +337,123 @@ interface EditUserForm {
   maxUploadMb: string;
   fileLimit: string;
   mustChangePassword: boolean;
+}
+
+function StatisticsTab({ onViewUserFiles }: { onViewUserFiles: (ownerId: string) => void }) {
+  const [stats, setStats] = useState<AdminServerStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api
+      .get<AdminServerStats>('/api/admin/stats')
+      .then(setStats)
+      .catch((caught) => setError(message(caught)))
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) return <SpinnerBlock label="Loading server statistics…" />;
+  if (!stats) return <p className="glass-card rounded-2xl p-8 text-center text-xs text-destructive">{error || 'Could not load statistics.'}</p>;
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <ServerStatCard label="Users" value={String(stats.totals.users)} detail={`${stats.totals.activeUsers} active · ${stats.totals.admins} admins`} />
+        <ServerStatCard label="Files" value={String(stats.totals.files)} detail={`${formatBytes(stats.totals.bytes)} stored`} />
+        <ServerStatCard label="Views" value={String(stats.totals.views)} detail="All time" />
+        <ServerStatCard label="Bandwidth served" value={formatBytes(stats.totals.bandwidthBytes)} detail={`${formatBytes(stats.totals.bandwidth7d)} last 7 days`} />
+        <ServerStatCard label="Today" value={String(stats.totals.todayFiles)} detail={`${formatBytes(stats.totals.todayBytes)} uploaded`} />
+      </div>
+
+      <section className="glass-card rounded-2xl">
+        <div className="flex items-center gap-2.5 border-b border-border/40 px-4 py-3.5">
+          <BarChart3 className="size-4 text-primary" aria-hidden="true" />
+          <div>
+            <h2 className="text-sm font-semibold">Server activity</h2>
+            <p className="text-2xs text-muted-foreground">Uploads, views, volume, and delivered bandwidth.</p>
+          </div>
+        </div>
+        <div className="p-4">
+          <StatsChart series={stats.series} bandwidth />
+        </div>
+      </section>
+
+      <section className="glass-card rounded-2xl">
+        <div className="flex items-center justify-between gap-3 border-b border-border/40 px-4 py-3.5">
+          <div>
+            <h2 className="text-sm font-semibold">Every account</h2>
+            <p className="text-2xs text-muted-foreground">Files, views, storage, quota, and logged bandwidth by user.</p>
+          </div>
+          <Badge variant="outline">{stats.users.length} users</Badge>
+        </div>
+        <div className="divide-y divide-border/30">
+          {stats.users.map((user) => (
+            <div key={user.id} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg bg-secondary text-xs font-semibold">
+                  {user.avatarUrl ? <img src={user.avatarUrl} alt="" className="size-full object-cover" /> : user.username.slice(0, 1).toUpperCase()}
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="truncate text-xs font-semibold">{user.username}</p>
+                    <Badge variant={user.role === 'admin' ? 'default' : 'outline'}>{user.role}</Badge>
+                    {user.status !== 'active' ? <Badge variant="warning">{user.status}</Badge> : null}
+                  </div>
+                  <p className="text-[10px] text-muted-foreground">{user.files} files · {user.views} views</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3 text-2xs sm:w-[330px]">
+                <div>
+                  <p className="text-muted-foreground">Stored</p>
+                  <p className="mt-0.5 font-medium">{formatBytes(user.bytes)}</p>
+                  <ProgressBar value={user.quotaBytes ? (user.bytes / user.quotaBytes) * 100 : 0} className="mt-1" />
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Bandwidth</p>
+                  <p className="mt-0.5 font-medium">{formatBytes(user.bandwidth)}</p>
+                </div>
+                <div className="flex items-end justify-end">
+                  <Button variant="ghost" size="sm" onClick={() => onViewUserFiles(user.id)}>
+                    View files <ChevronRight className="size-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="glass-card rounded-2xl">
+        <div className="border-b border-border/40 px-4 py-3.5">
+          <h2 className="text-sm font-semibold">Most viewed files</h2>
+          <p className="text-2xs text-muted-foreground">Across every account, ordered by views.</p>
+        </div>
+        {stats.topFiles.length ? (
+          <div className="divide-y divide-border/30">
+            {stats.topFiles.map((file) => (
+              <div key={file.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                <div className="min-w-0">
+                  <p className="truncate font-medium">{file.originalName || file.name}</p>
+                  <p className="text-[10px] text-muted-foreground">@{file.ownerName} · {formatBytes(file.size)}</p>
+                </div>
+                <span className="shrink-0 text-2xs text-muted-foreground">{file.views} views</span>
+              </div>
+            ))}
+          </div>
+        ) : <p className="px-4 py-8 text-center text-xs text-muted-foreground">No files yet.</p>}
+      </section>
+    </div>
+  );
+}
+
+function ServerStatCard({ label, value, detail }: { label: string; value: string; detail: string }) {
+  return (
+    <div className="glass-card rounded-2xl p-4">
+      <p className="text-2xs font-bold uppercase tracking-[0.14em] text-muted-foreground">{label}</p>
+      <p className="mt-1.5 text-xl font-semibold tracking-tight tabular-nums">{value}</p>
+      <p className="mt-0.5 text-[10px] text-muted-foreground">{detail}</p>
+    </div>
+  );
 }
 
 function InvitesTab() {
@@ -1244,6 +1366,9 @@ function BackupsTab() {
   const { notify } = useToast();
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [settings, setSettings] = useState<BackupSettings | null>(null);
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [backupUserId, setBackupUserId] = useState('');
+  const [userBusy, setUserBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<BackupInfo | null>(null);
@@ -1252,9 +1377,14 @@ function BackupsTab() {
   async function load() {
     setLoading(true);
     try {
-      const result = await api.get<{ backups: BackupInfo[]; settings: BackupSettings }>('/api/admin/backups');
+      const [result, userResult] = await Promise.all([
+        api.get<{ backups: BackupInfo[]; settings: BackupSettings }>('/api/admin/backups'),
+        api.get<{ users: AdminUser[] }>('/api/admin/users?limit=200').catch(() => ({ users: [] })),
+      ]);
       setBackups(result.backups);
       setSettings(result.settings);
+      setUsers(userResult.users);
+      setBackupUserId((current) => current || userResult.users[0]?.id || '');
     } finally {
       setLoading(false);
     }
@@ -1274,6 +1404,20 @@ function BackupsTab() {
       notify({ title: 'Backup failed', description: message(caught), tone: 'error' });
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function createUserBackup() {
+    if (!backupUserId) return;
+    setUserBusy(true);
+    try {
+      await api.post(`/api/admin/backups/user/${backupUserId}`, { label: users.find((user) => user.id === backupUserId)?.username || 'user' });
+      await load();
+      notify({ title: 'User backup created' });
+    } catch (caught) {
+      notify({ title: 'User backup failed', description: message(caught), tone: 'error' });
+    } finally {
+      setUserBusy(false);
     }
   }
 
@@ -1313,13 +1457,13 @@ function BackupsTab() {
             <div>
               <h2 className="text-sm font-semibold">Backups</h2>
               <p className="text-2xs text-muted-foreground">
-                Database snapshot + uploads + thumbnails, compressed as a tarball.
+                Full server or single-user snapshots of the database, uploads, thumbnails, and avatars.
               </p>
             </div>
           </div>
           <Button size="sm" onClick={create} disabled={busy}>
             {busy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
-            Create backup
+            Full backup
           </Button>
         </div>
         <div className="p-4">
@@ -1364,6 +1508,22 @@ function BackupsTab() {
               </Field>
             </div>
           ) : null}
+          <div className="mb-4 flex flex-col gap-2 rounded-xl border border-border/40 bg-input/15 p-3 sm:flex-row sm:items-end">
+            <div className="min-w-0 flex-1">
+              <Label htmlFor="backup-user">Back up a single user</Label>
+              <Select id="backup-user" value={backupUserId} onChange={(event) => setBackupUserId(event.target.value)} className="mt-1 h-8 text-xs">
+                <option value="">Choose an account</option>
+                {users.map((user) => (
+                  <option key={user.id} value={user.id}>{user.username} · {user.files} files</option>
+                ))}
+              </Select>
+            </div>
+            <Button type="button" variant="outline" size="sm" onClick={createUserBackup} disabled={userBusy || !backupUserId}>
+              {userBusy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Archive className="size-3.5" aria-hidden="true" />}
+              User backup
+            </Button>
+          </div>
+
           {!backups.length ? (
             <p className="rounded-lg border border-dashed border-border/50 px-3 py-6 text-center text-xs text-muted-foreground">
               No backups yet. Create one before making changes.

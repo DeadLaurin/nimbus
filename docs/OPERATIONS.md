@@ -139,6 +139,13 @@ sudo ./uninstall.sh --mode docker
 `--purge` removes the install directory and, in Docker mode, the named volume.
 It is irreversible. `--yes` is required for non-interactive use.
 
+## Per-user backups
+
+Admin → Backups → **Back up a single user** creates a scoped archive containing
+only that account's database rows, uploads, thumbnails, and avatar. The full
+backup button still captures the whole server. Both use the same retention and
+manual-restore process.
+
 ## Lockdown
 
 Admin → Site settings → **Access, invites & public uploads** contains a lockdown

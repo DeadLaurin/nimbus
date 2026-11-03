@@ -231,6 +231,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_invites_code ON invites(code);
   CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_log(user_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_audit_action_created ON audit_log(action, created_at);
 `);
 
 // Upgrade databases created by the 0.1 prototype.
@@ -340,6 +341,11 @@ const PREFERENCE_DEFAULTS = {
   default_max_views: 0,
   default_folder_id: '',
   default_private: false,
+  default_link_mode: 'raw',
+  copy_after_upload: true,
+  compress_images: 'off',
+  filename_mode: 'random',
+  strip_metadata: true,
 };
 
 export function getUserPreferences(userId) {
