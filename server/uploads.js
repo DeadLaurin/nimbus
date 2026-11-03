@@ -7,6 +7,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import sharp from 'sharp';
 import { config } from './config.js';
+import { logger } from './logger.js';
 import { db, nowIso } from './db.js';
 import { requireUploadAuth } from './auth.js';
 import { hashPassword, randomId, sha256, verifyPassword } from './security.js';
@@ -218,7 +219,7 @@ async function imageDetails(filePath, ext, id) {
         result.width = meta.width || result.width;
         result.height = meta.height || result.height;
       } catch (error) {
-        console.warn('[nimbus] metadata strip failed:', error.message);
+        logger.warn('image metadata strip failed', { error: error.message }, 'uploads');
         await fsp.rm(cleanPath, { force: true });
       }
     }
@@ -232,7 +233,7 @@ async function imageDetails(filePath, ext, id) {
     result.thumbnail = thumbPath;
   } catch (error) {
     if (error.code !== 'ENOENT') {
-      console.warn('[nimbus] image inspection skipped:', error.message);
+      logger.debug('image inspection skipped', { error: error.message }, 'uploads');
     }
   }
   return result;
@@ -278,7 +279,11 @@ export async function finalizeUpload({
     // Keep the multer size if stat races with the rename.
   }
 
-  const details = await imageDetails(destination, ext, id);
+  const imageExtensions = new Set(['avif', 'bmp', 'gif', 'heic', 'ico', 'jpeg', 'jpg', 'png', 'svg', 'tif', 'tiff', 'webp']);
+  const details =
+    String(mime).startsWith('image/') || imageExtensions.has(ext)
+      ? await imageDetails(destination, ext, id)
+      : { width: null, height: null, thumbnail: null, removedGps: 0 };
   const effectiveMime = details.thumbnail
     ? inferMime(cleanName, mime)
     : mime || 'application/octet-stream';
