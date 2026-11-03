@@ -25,6 +25,8 @@ instance is served.
 - Per-user upload defaults so every upload does not need to be reconfigured.
 - Editable sharing settings after upload: password set/change/remove, expiry, max
   views, folder, and download name.
+- Upload-time image compression, original/random stored filenames, and an
+  explicit metadata-strip toggle with privacy-safe defaults.
 - Automatic clipboard copy after upload, plus a mobile-friendly link dialog.
 
 ### Accounts and administration

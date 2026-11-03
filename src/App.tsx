@@ -434,7 +434,7 @@ function NimbusApp() {
     let copied = false;
     if (uploaded[0]?.url) {
       try {
-        await copyText(uploaded[0].url);
+        await copyText(uploaded[0].shareUrl || uploaded[0].url);
         copied = true;
       } catch {
         copied = false;
@@ -447,8 +447,8 @@ function NimbusApp() {
       description: copied
         ? 'The first share link is in your clipboard.'
         : uploaded.length === 1
-          ? uploaded[0].url
-          : `${uploaded[0].url} and ${uploaded.length - 1} more`,
+          ? uploaded[0].shareUrl || uploaded[0].url
+          : `${uploaded[0].shareUrl || uploaded[0].url} and ${uploaded.length - 1} more`,
       tone: 'success',
     });
   }
@@ -711,7 +711,7 @@ function NimbusApp() {
         ) : null}
       </div>
 
-      <Footer version={bootstrap?.version || '0.3.1'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
+      <Footer version={bootstrap?.version || '0.3.2'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
 
       <UploadDialog
         open={uploadOpen}

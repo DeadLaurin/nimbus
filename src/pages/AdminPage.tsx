@@ -98,7 +98,7 @@ export function AdminPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '0.3.1'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '0.3.2'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner
@@ -1923,6 +1923,7 @@ function SiteSettingsTab({
     publicQuotaMb: '10240',
     publicFileLimit: '500',
     invitesEnabled: true,
+    previewPages: true,
     lockdown: false,
   });
   const [busy, setBusy] = useState(false);
@@ -1953,6 +1954,7 @@ function SiteSettingsTab({
           publicQuotaMb: String(Math.round(Number(s.public_quota_bytes || result.environment.storageQuotaBytes || 0) / 1024 / 1024)),
           publicFileLimit: s.public_file_limit || '500',
           invitesEnabled: s.invites_enabled !== '0',
+          previewPages: s.preview_pages !== '0',
           lockdown: s.lockdown === '1',
         });
       })
@@ -1987,6 +1989,7 @@ function SiteSettingsTab({
         public_quota_bytes: Math.round(Number(form.publicQuotaMb) * 1024 * 1024),
         public_file_limit: Number(form.publicFileLimit) || 0,
         invites_enabled: form.invitesEnabled,
+        preview_pages: form.previewPages,
         lockdown: form.lockdown,
       });
       await onSettingsChanged();
@@ -2042,6 +2045,13 @@ function SiteSettingsTab({
           </div>
         </div>
         <div className="space-y-3 p-4">
+          <label className="flex items-center justify-between gap-3">
+            <span>
+              <span className="block text-xs font-medium">Use embedded file preview pages</span>
+              <span className="mt-0.5 block text-2xs text-muted-foreground">Share links open a Nimbus preview; turn off to always serve the raw file.</span>
+            </span>
+            <Switch checked={form.previewPages} onCheckedChange={(value) => set('previewPages', value)} label="Embedded preview pages" />
+          </label>
           <label className="flex items-center justify-between gap-3">
             <span className="text-xs font-medium">Allow invite-based self registration</span>
             <Switch checked={form.invitesEnabled} onCheckedChange={(value) => set('invitesEnabled', value)} label="Enable invites" />

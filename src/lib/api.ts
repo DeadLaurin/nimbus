@@ -75,6 +75,8 @@ function safeHeaderValue(value: string) {
 function uploadHeaders(file: File, options: UploadOptions) {
   const headers: Record<string, string> = {
     'x-zipline-original-name': 'true',
+    'x-zipline-format': options.filenameMode === 'original' ? 'name' : 'random',
+    'x-nimbus-strip-metadata': options.stripMetadata === false ? 'false' : 'true',
   };
   if (options.deletesAt) headers['x-zipline-deletes-at'] = options.deletesAt;
   if (options.maxViews && options.maxViews > 0) {
@@ -273,4 +275,42 @@ curl -X POST "${root}/api/upload/partial" \\
   -H "x-zipline-p-lastchunk: true" \\
   -H "x-zipline-p-token: <partialToken>" \\
   -F "file=@chunk-2"`;
+}
+
+
+export async function compressImageFile(
+  file: File,
+  mode: 'balanced' | 'small',
+): Promise<{ file: File; before: number; after: number; compressed: boolean }> {
+  if (!file.type.startsWith('image/') || ['image/gif', 'image/svg+xml'].includes(file.type)) {
+    return { file, before: file.size, after: file.size, compressed: false };
+  }
+  const maxDimension = mode === 'small' ? 1920 : 2560;
+  const quality = mode === 'small' ? 0.65 : 0.82;
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    return { file, before: file.size, after: file.size, compressed: false };
+  }
+  const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) {
+    bitmap.close();
+    return { file, before: file.size, after: file.size, compressed: false };
+  }
+  context.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
+  if (!blob || blob.size >= file.size) {
+    return { file, before: file.size, after: file.size, compressed: false };
+  }
+  const base = file.name.replace(/\.[^.]+$/, '') || 'image';
+  const next = new File([blob], `${base}.webp`, { type: 'image/webp', lastModified: Date.now() });
+  return { file: next, before: file.size, after: next.size, compressed: true };
 }

@@ -36,6 +36,7 @@ export interface Bootstrap {
   publicUploadLimits: { maxUploadBytes: number; quotaBytes: number; fileLimit: number };
   lockdown: boolean;
   invitesEnabled: boolean;
+  previewPages: boolean;
   maxUploadBytes: number;
   storageQuotaBytes: number;
   chunkSize: number;
@@ -84,6 +85,9 @@ export interface FileItem {
   height: number | null;
   kind: FileKind;
   url: string;
+  rawUrl?: string;
+  previewUrl?: string | null;
+  shareUrl?: string;
   path: string;
   thumbnailUrl: string | null;
   createdAt: string;
@@ -144,6 +148,9 @@ export interface UploadOptions {
   maxViews?: number;
   password?: string;
   folderId?: string | null;
+  filenameMode?: 'random' | 'original';
+  stripMetadata?: boolean;
+  compress?: 'off' | 'balanced' | 'small';
 }
 
 export interface UploadResult {

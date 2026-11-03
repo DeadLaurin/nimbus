@@ -11,10 +11,13 @@ import {
   Layers,
   LoaderCircle,
   LockKeyhole,
+  ShieldCheck,
+  Tag,
   UploadCloud,
+  Wand2,
   X,
 } from 'lucide-react';
-import { uploadFile, ApiError } from '../lib/api';
+import { compressImageFile, uploadFile, ApiError } from '../lib/api';
 import type { FileItem, Folder, UploadOptions, UserPreferences } from '../lib/types';
 import { cn, formatBytes } from '../lib/utils';
 import { Badge, Button, Input, Label, Modal, Select } from './ui';
@@ -25,6 +28,7 @@ type UploadState = {
   progress: number;
   status: 'queued' | 'uploading' | 'done' | 'error';
   error?: string;
+  compressed?: { before: number; after: number };
 };
 
 function fileIcon(type: string) {
@@ -63,6 +67,9 @@ export function UploadDialog({
   const [maxViews, setMaxViews] = useState('');
   const [password, setPassword] = useState('');
   const [folderId, setFolderId] = useState('');
+  const [filenameMode, setFilenameMode] = useState<'random' | 'original'>('random');
+  const [stripMetadata, setStripMetadata] = useState(true);
+  const [compress, setCompress] = useState<'off' | 'balanced' | 'small'>('off');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -83,6 +90,9 @@ export function UploadDialog({
     setMaxViews(defaults.default_max_views ? String(defaults.default_max_views) : '');
     setPassword('');
     setFolderId(defaults.default_folder_id || '');
+    setFilenameMode('random');
+    setStripMetadata(true);
+    setCompress('off');
   }, [open, initialFiles, defaults]);
 
   const totalBytes = useMemo(
@@ -124,6 +134,9 @@ export function UploadDialog({
       maxViews: Number(maxViews) || 0,
       password: password || undefined,
       folderId: folderId || null,
+      filenameMode,
+      stripMetadata,
+      compress,
     };
     const uploaded: FileItem[] = [];
     let failed = 0;
@@ -139,8 +152,22 @@ export function UploadDialog({
         ),
       );
       try {
+        let file = item.file;
+        let compressed: { before: number; after: number } | undefined;
+        if (compress !== 'off' && file.type.startsWith('image/')) {
+          const optimized = await compressImageFile(file, compress);
+          if (optimized.compressed) {
+            file = optimized.file;
+            compressed = { before: optimized.before, after: optimized.after };
+            setItems((current) =>
+              current.map((entry, entryIndex) =>
+                entryIndex === index ? { ...entry, compressed } : entry,
+              ),
+            );
+          }
+        }
         const result = await uploadFile(
-          item.file,
+          file,
           options,
           (progress) => {
             setItems((current) =>
@@ -269,6 +296,11 @@ export function UploadDialog({
                     ) : null}
                     {item.status === 'done' ? (
                       <span className="text-success">Uploaded</span>
+                    ) : null}
+                    {item.compressed ? (
+                      <span className="text-success">
+                        {formatBytes(item.compressed.before)} → {formatBytes(item.compressed.after)}
+                      </span>
                     ) : null}
                     {item.error ? <span className="truncate text-destructive">{item.error}</span> : null}
                   </div>
@@ -408,6 +440,51 @@ export function UploadDialog({
             disabled={busy}
           />
         </div>
+      </div>
+
+      <div className="grid gap-3 border-t border-border/40 p-4 sm:grid-cols-3">
+        <div>
+          <Label htmlFor="upload-name-mode" hint="Storage name">
+            <span className="flex items-center gap-1.5">
+              <Tag className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              Filename
+            </span>
+          </Label>
+          <Select id="upload-name-mode" value={filenameMode} onChange={(event) => setFilenameMode(event.target.value as 'random' | 'original')} disabled={busy}>
+            <option value="random">Random name</option>
+            <option value="original">Original filename</option>
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor="upload-compress" hint="Images only">
+            <span className="flex items-center gap-1.5">
+              <Wand2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              Compress images
+            </span>
+          </Label>
+          <Select id="upload-compress" value={compress} onChange={(event) => setCompress(event.target.value as 'off' | 'balanced' | 'small')} disabled={busy}>
+            <option value="off">Off — original quality</option>
+            <option value="balanced">Balanced — WebP 82%</option>
+            <option value="small">Small — WebP 65%</option>
+          </Select>
+        </div>
+        <label className="flex items-center justify-between gap-3 self-end rounded-lg border border-border/40 bg-input/20 px-3 py-2.5">
+          <span>
+            <span className="flex items-center gap-1.5 text-xs font-medium">
+              <ShieldCheck className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              Strip metadata
+            </span>
+            <span className="mt-0.5 block text-[10px] text-muted-foreground">Remove EXIF, GPS, and camera info.</span>
+          </span>
+          <input
+            type="checkbox"
+            checked={stripMetadata}
+            onChange={(event) => setStripMetadata(event.target.checked)}
+            disabled={busy}
+            className="size-4 accent-[var(--primary)]"
+            aria-label="Strip metadata from uploaded images"
+          />
+        </label>
       </div>
     </Modal>
   );

@@ -3,6 +3,22 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.2] - 2026-11-03
+
+### Added
+
+- Upload-time filename choice: keep the original filename or generate a random
+  one. The API also accepts `x-zipline-format=name`.
+- Client-side image compression with balanced and small WebP profiles, showing
+  the before/after size in the upload queue.
+- Image metadata stripping is now an explicit upload option, controlled with
+  `x-nimbus-strip-metadata`; it remains enabled by default and removes EXIF/GPS.
+
+### Changed
+
+- Upload dialog now separates sharing options from storage/image options.
+- Original download names remain preserved even when the stored name is random.
+
 ## [0.3.1] - 2026-11-03
 
 ### Added

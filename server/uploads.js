@@ -159,6 +159,7 @@ function readOptions(req) {
     domain: cleanDomain(headers['x-zipline-domain']),
     noJson:
       isTruthyHeader(headers['x-zipline-no-json']) || isTruthyHeader(headers['no-json']),
+    stripMetadata: !['0', 'false', 'no', 'off'].includes(String(headers['x-nimbus-strip-metadata'] ?? 'true').toLowerCase()),
     publicUpload: Boolean(req.publicUpload),
     uploadIp: String(req.ip || req.socket?.remoteAddress || ''),
     uploadUserAgent: String(req.headers['user-agent'] || '').slice(0, 300),
@@ -219,14 +220,14 @@ function uniqueName(base, ext) {
   return candidate;
 }
 
-async function imageDetails(filePath, ext, id) {
+async function imageDetails(filePath, ext, id, stripMetadata = true) {
   const result = { width: null, height: null, thumbnail: null, removedGps: 0 };
   try {
     let meta = await sharp(filePath).metadata();
     if (!meta.format) return result;
     result.width = meta.width || null;
     result.height = meta.height || null;
-    const canSanitize = meta.exif && ['jpeg', 'png', 'webp', 'tiff'].includes(meta.format);
+    const canSanitize = stripMetadata && meta.exif && ['jpeg', 'png', 'webp', 'tiff'].includes(meta.format);
     if (canSanitize) {
       const cleanPath = path.join(config.tmpDir, `${id}-clean.${ext}`);
       try {
@@ -300,7 +301,7 @@ export async function finalizeUpload({
   const imageExtensions = new Set(['avif', 'bmp', 'gif', 'heic', 'ico', 'jpeg', 'jpg', 'png', 'svg', 'tif', 'tiff', 'webp']);
   const details =
     String(mime).startsWith('image/') || imageExtensions.has(ext)
-      ? await imageDetails(destination, ext, id)
+      ? await imageDetails(destination, ext, id, options.stripMetadata !== false)
       : { width: null, height: null, thumbnail: null, removedGps: 0 };
   const effectiveMime = details.thumbnail
     ? inferMime(cleanName, mime)
