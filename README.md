@@ -16,7 +16,8 @@ instance is served.
 
 - Drag-and-drop, clipboard paste, and a fast upload dialog.
 - Images, video, audio, PDFs, archives, and arbitrary files.
-- Image thumbnails and EXIF metadata stripping.
+- Image thumbnails, optional client-side compression, optional metadata stripping
+  (enabled by default), and original/random stored filenames.
 - Expiry, max views, password-protected links, folders, and short links.
 - ShareX / Zipline-compatible `POST /api/upload`, upload headers, `.sxcu`
   generation, and plain-text (`x-zipline-no-json`) responses.
@@ -187,8 +188,8 @@ An account can always use a recovery code if the authenticator is unavailable.
 
 ## Reports
 
-Members use **Reports** to paste a file or short-link URL, choose a reason, and
-add details. Reports appear in **Admin → Reports** with:
+Members use **Profile → Reports** to paste a file or short-link URL, choose a
+reason, and add details. Reports appear in **Admin → Reports** with:
 
 - Reporter, target, reason, and details.
 - Status: open, reviewing, resolved, or dismissed.
@@ -247,6 +248,20 @@ detached replacement itself. See [operations](docs/OPERATIONS.md) for systemd.
 
 Caddy output and access logs are kept separately under `data/logs/`.
 
+## Profile
+
+Every account has one profile area with tabs for:
+
+- **Account** — avatar, username, quota, limits, and password.
+- **Statistics** — personal files, views, storage, quota, and seven-day history.
+- **Reports** — submit and track reports.
+- **API** — tokens, ShareX config, cURL, and chunked-upload snippets.
+- **Defaults**, **Security**, and **Folders** — upload defaults, 2FA/passkeys, and
+  personal organization.
+
+Passwords must be at least **8 characters**. Profile pictures are resized to a
+square 256 px WebP and can be removed at any time.
+
 ## API
 
 | Method | Path | Purpose |
@@ -262,8 +277,9 @@ Caddy output and access logs are kept separately under `data/logs/`.
 | `GET` | `/api/health` | Health and setup state |
 
 All uploads accept API tokens with `Authorization: nmb_...` (bearer optional).
-See [docs/API.md](docs/API.md) for headers, chunking, response shapes, auth, and
-admin endpoints.
+Create and revoke tokens in **Profile → API**; the ShareX and cURL snippets live
+there too. See [docs/API.md](docs/API.md) for headers, chunking, response shapes,
+auth, and admin endpoints.
 
 ## Configuration
 
@@ -356,7 +372,11 @@ v4, TypeScript, Lucide, `@simplewebauthn`, `qrcode`, and `tar`.
 
 ## Versioning and history
 
-- `CHANGELOG.md` documents every release.
+- `CHANGELOG.md` documents every release, including the 0.3.1–0.4.0 feature
+  subversions.
+- [docs/VERSIONS.md](docs/VERSIONS.md) records the subversion sequence and 1.0
+  preparation.
+- Tags and GitHub releases preserve each subversion on `main`.
 - GitHub Actions verifies type checks, tests, production build, and Docker build.
 - Tagged releases (`v*`) attach an installer/source/build archive.
 - Dependabot keeps npm, Actions, and Docker dependencies current.

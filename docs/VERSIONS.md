@@ -1,0 +1,22 @@
+# Version history
+
+Nimbus uses semantic versioning. Feature work between 0.3.0 and 1.0 is landed as
+small, independently reviewable subversions on `main`.
+
+| Version | Focus | Commit theme |
+| --- | --- | --- |
+| 0.3.0 | Multi-user workflows, audit trail, invites, public uploads, lockdown, new upload/library experience | `feat: release Nimbus 0.3 workflows and controls` |
+| 0.3.1 | Profile pictures, 8-character passwords, profile-hosted Reports/Statistics/API | `feat(profile): add avatars and consolidate account tools` |
+| 0.3.2 | Client image compression, original/random filenames, optional metadata stripping | `feat(upload): add compression, filename, and metadata controls` |
+| 0.3.3 | Raw and embedded preview links, preview-page admin switch | `feat(preview): add raw and embedded preview links` |
+| 0.4.0 | Documentation, branch cleanup, release preparation for 1.0 | `chore: prepare 0.4.0 for 1.0` |
+
+## 1.0 preparation
+
+Only `main` is kept as a long-lived branch. Dependabot changes are merged through
+pull requests and their temporary branches are deleted. Each subversion has a
+matching annotated tag and GitHub release, so the path to 1.0 stays auditable.
+
+Before 1.0, the remaining work is limited to compatibility polish, migration
+testing, and final documentation review. The API and data model from 0.4.0 are
+intended to remain stable through 1.0.

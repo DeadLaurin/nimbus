@@ -120,6 +120,7 @@ authenticated account: storage quota, maximum upload size, and file count.
 | `x-zipline-filename` | Explicit output filename |
 | `x-zipline-file-extension` | Override extension |
 | `x-zipline-original-name` | Preserve original download name |
+| `x-nimbus-strip-metadata` | `false` preserves EXIF/GPS; default strips |
 | `x-zipline-domain` | Override returned origin |
 | `x-zipline-extensionless` | Return an extensionless URL |
 | `x-zipline-no-json` | Newline-separated URLs |
@@ -329,7 +330,7 @@ Create example:
 {
   "username":"alice",
   "email":"alice@example.com",
-  "password":"optional-min-10",
+  "password":"optional-min-8",
   "role":"user",
   "quotaBytes":1073741824,
   "maxUploadBytes":104857600,
@@ -417,7 +418,8 @@ deployment. `NIMBUS_UPDATE_RESTART_CMD` is recommended.
 
 ## File delivery
 
-- `GET /u/:name` — original file; counts a view, enforces expiry/password/max views.
+- `GET /u/:name` — raw original file; counts a view, enforces expiry/password/max views.
+- `GET /p/:name` — responsive embedded preview page; redirects to raw when previews are disabled.
 - `GET /t/:name` — WebP image thumbnail.
 - `POST /u/:name/unlock` — password form for protected files.
 - Owners and administrators bypass the password gate while signed in.

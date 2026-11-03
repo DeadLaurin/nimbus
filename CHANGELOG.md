@@ -3,6 +3,22 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-11-03
+
+### Changed
+
+- Consolidated all feature branches back into `main`; only `main` remains as a
+  long-lived branch.
+- Updated README, API reference, operations guide, changelog, and version history
+  for the 0.3.1–0.4.0 subversion sequence.
+- Added `docs/VERSIONS.md` to make the path to 1.0 auditable.
+
+### Fixed
+
+- Profile and upload pages now use a consistent eight-character password policy.
+- File links consistently expose raw and preview destinations in cards, upload
+  results, short links, and the detail dialog.
+
 ## [0.3.3] - 2026-11-03
 
 ### Added
