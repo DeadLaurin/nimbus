@@ -85,7 +85,7 @@ apiRouter.get('/bootstrap', (req, res) => {
     previewPages: settings.preview_pages !== '0',
     maxUploadBytes: config.maxUploadBytes,
     storageQuotaBytes: config.storageQuotaBytes,
-    chunkSize: config.chunkSize,
+    chunkSize: Number(settings.chunk_size_bytes || config.chunkSize),
     passkeysAvailable: passkeys > 0,
     auth: { session: true, apiTokens: true, passkeys: true, totp: true },
   });
@@ -108,7 +108,7 @@ apiRouter.get('/config', requireAuth, (req, res) => {
     maxUploadBytes: effectiveMaxUpload(req.user),
     storageQuotaBytes: effectiveQuota(req.user),
     fileLimit: Number(req.user.file_limit || 0),
-    chunkSize: config.chunkSize,
+    chunkSize: Number(settings.chunk_size_bytes || config.chunkSize),
     publicUploads: settings.public_uploads === '1' && settings.lockdown !== '1',
     lockdown: settings.lockdown === '1',
     setupRequired: setupRequired(),

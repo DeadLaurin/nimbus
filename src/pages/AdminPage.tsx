@@ -101,7 +101,7 @@ export function AdminPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '0.5.0'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '0.5.1'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner
@@ -2078,6 +2078,7 @@ function SiteSettingsTab({
     autoUpdate: false,
     updateBranch: 'main',
     updateRemote: 'origin',
+    chunkSizeMb: '4',
     publicUploads: false,
     publicUploadMb: '100',
     publicQuotaMb: '10240',
@@ -2109,6 +2110,7 @@ function SiteSettingsTab({
           autoUpdate: s.auto_update === '1',
           updateBranch: s.update_branch || 'main',
           updateRemote: s.update_remote || 'origin',
+          chunkSizeMb: String(Math.max(1, Math.round(Number(s.chunk_size_bytes || 4194304) / 1024 / 1024))),
           publicUploads: s.public_uploads === '1',
           publicUploadMb: String(Math.round(Number(s.public_max_upload_bytes || result.environment.maxUploadBytes || 0) / 1024 / 1024)),
           publicQuotaMb: String(Math.round(Number(s.public_quota_bytes || result.environment.storageQuotaBytes || 0) / 1024 / 1024)),
@@ -2144,6 +2146,7 @@ function SiteSettingsTab({
         auto_update: form.autoUpdate,
         update_branch: form.updateBranch,
         update_remote: form.updateRemote,
+        chunk_size_bytes: Math.round(Number(form.chunkSizeMb) * 1024 * 1024),
         public_uploads: form.publicUploads,
         public_max_upload_bytes: Math.round(Number(form.publicUploadMb) * 1024 * 1024),
         public_quota_bytes: Math.round(Number(form.publicQuotaMb) * 1024 * 1024),
@@ -2192,6 +2195,9 @@ function SiteSettingsTab({
           </Field>
           <Field label="Default max upload (MB)" id="default-upload" hint="0 = server limit">
             <Input id="default-upload" type="number" min={0} value={form.defaultUploadMb} onChange={(event) => set('defaultUploadMb', event.target.value)} />
+          </Field>
+          <Field label="Chunk size (MB)" id="chunk-size" hint="1–64 MB">
+            <Input id="chunk-size" type="number" min={1} max={64} value={form.chunkSizeMb} onChange={(event) => set('chunkSizeMb', event.target.value)} />
           </Field>
         </div>
       </section>

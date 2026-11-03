@@ -63,7 +63,7 @@ export const config = {
   defaultFileLimit: number(process.env.NIMBUS_DEFAULT_FILE_LIMIT, 500),
   maxUsers: number(process.env.NIMBUS_MAX_USERS, 100),
   secureCookies: bool(process.env.NIMBUS_SECURE_COOKIES, false),
-  chunkSize: 4 * 1024 * 1024,
+  chunkSize: number(process.env.NIMBUS_CHUNK_SIZE_BYTES, 4 * 1024 * 1024),
   version: pkg.version,
   secret: instanceSecret,
   sessionCookie: 'nimbus_session',

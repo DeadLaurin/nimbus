@@ -606,6 +606,10 @@ adminRouter.patch('/settings', (req, res) => {
     assignBool('lockdown');
     assignBool('invites_enabled');
     assignBool('preview_pages');
+    assignNumber('chunk_size_bytes', 262144);
+    if ('chunk_size_bytes' in changes) {
+      changes.chunk_size_bytes = String(Math.min(64 * 1024 * 1024, Math.max(262144, Number(changes.chunk_size_bytes) || config.chunkSize)));
+    }
     assignNumber('public_quota_bytes', 0);
     assignNumber('public_max_upload_bytes', 0);
     assignNumber('public_file_limit', 0);

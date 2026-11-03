@@ -298,6 +298,7 @@ const SETTINGS_DEFAULTS = {
   lockdown: '0',
   invites_enabled: '1',
   preview_pages: '1',
+  chunk_size_bytes: String(config.chunkSize),
 };
 
 export function getSetting(key, fallback = undefined) {

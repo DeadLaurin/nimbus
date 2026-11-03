@@ -237,7 +237,7 @@ Rules:
 | `PATCH` | `/api/files/:id` | Edit name, password, expiry, max views, folder |
 | `DELETE` | `/api/files/:id` | Owner or admin only |
 | `GET` | `/api/stats` | Personal stats; admins can request `?scope=all` |
-| `GET` | `/api/config` | Effective user limits and preferences |
+| `GET` | `/api/config` | Effective user limits, chunk size, and preferences |
 | `GET` | `/api/quota` | Current usage vs quota |
 
 File responses include `url`/`rawUrl` (`/u/:name`), `previewUrl` (`/p/:name`),
@@ -367,7 +367,8 @@ public file/short-link delivery. `invites_enabled` toggles self-registration.
 
 `GET /api/admin/settings` and `PATCH /api/admin/settings` manage site name, site
 URL, max users, default account limits, public uploads and their limits, invites,
-preview pages, lockdown mode, backups, and update toggles. Secrets are not returned.
+preview pages, lockdown mode, `chunk_size_bytes` (1–64 MiB), backups, and update
+toggles. Secrets are not returned.
 
 Per-user upload preferences include `default_link_mode` (`raw|preview`),
 `copy_after_upload`, `compress_images` (`off|balanced|small`), `filename_mode`

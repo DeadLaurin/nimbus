@@ -525,10 +525,13 @@ test('site settings, logs, caddy status, and update guard are admin-only', async
   const patch = await json('/api/admin/settings', {
     method: 'PATCH',
     headers: auth(adminCookie, { 'content-type': 'application/json' }),
-    body: JSON.stringify({ site_name: 'Nimbus Updated', max_users: 50 }),
+    body: JSON.stringify({ site_name: 'Nimbus Updated', max_users: 50, chunk_size_bytes: 2 * 1024 * 1024 }),
   });
   assert.equal(patch.response.status, 200);
   assert.equal(patch.body.settings.site_name, 'Nimbus Updated');
+  assert.equal(patch.body.settings.chunk_size_bytes, String(2 * 1024 * 1024));
+  const bootstrap = await json('/api/bootstrap');
+  assert.equal(bootstrap.body.chunkSize, 2 * 1024 * 1024);
 
   const logsResponse = await json('/api/admin/logs?limit=20', { headers: { cookie: adminCookie } });
   assert.equal(logsResponse.response.status, 200);

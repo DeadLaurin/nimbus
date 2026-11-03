@@ -22,7 +22,7 @@ instance is served.
 - ShareX / Zipline-compatible `POST /api/upload`, upload headers, `.sxcu`
   generation, and plain-text (`x-zipline-no-json`) responses.
 - Sequential `POST /api/upload/partial` chunking with single-use rotating
-  continuation tokens and UI progress.
+  continuation tokens, UI progress, and an admin-configurable 1–64 MB chunk size.
 - Per-user upload defaults so every upload does not need to be reconfigured.
 - Editable sharing settings after upload: password set/change/remove, expiry, max
   views, folder, and download name.
@@ -298,6 +298,7 @@ Copy `.env.example` to `.env`:
 | `NIMBUS_MAX_UPLOAD_BYTES` | 100 MiB | Server hard upload ceiling |
 | `NIMBUS_STORAGE_QUOTA_BYTES` | 10 GiB | Default per-account quota |
 | `NIMBUS_DEFAULT_FILE_LIMIT` | `500` | Default per-account file count |
+| `NIMBUS_CHUNK_SIZE_BYTES` | 4 MiB | Initial chunk size; admin setting overrides |
 | `NIMBUS_MAX_USERS` | `100` | Default account ceiling |
 | `NIMBUS_PUBLIC_UPLOADS` | `false` | Allow anonymous uploads |
 | `NIMBUS_SECURE_COOKIES` | `false` | Secure cookies behind HTTPS |
@@ -309,8 +310,9 @@ Copy `.env.example` to `.env`:
 | `NIMBUS_GITHUB_TOKEN` | empty | Private-repo token for update checks/pulls |
 | `NIMBUS_SECRET` | generated | Instance secret persisted in `data/` |
 
-Site-level defaults (max users, default quota/upload/file limits, backups, update
-toggles) are stored in SQLite and managed from the admin console.
+Site-level defaults (max users, default quota/upload/file limits, chunk size,
+backups, public uploads, and update toggles) are stored in SQLite and managed from
+the admin console.
 
 ## Docker
 

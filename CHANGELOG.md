@@ -3,6 +3,15 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.1] - 2026-11-03
+
+### Added
+
+- Admin site setting for the recommended upload chunk size (1–64 MB). It is
+  exposed through `/api/bootstrap` and `/api/config`, so browser uploads and API
+  clients pick it up immediately. `NIMBUS_CHUNK_SIZE_BYTES` remains the initial
+  default for fresh installs and can still seed the setting from the environment.
+
 ## [0.5.0] - 2026-11-03
 
 ### Added
