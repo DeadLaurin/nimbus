@@ -42,9 +42,11 @@ jobs:
       - name: Publish container image
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
         run: |
           REPO=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
-          echo "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          LOGIN_TOKEN="${GHCR_TOKEN:-$GH_TOKEN}"
+          echo "${LOGIN_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           docker build -t "ghcr.io/${REPO}:${GITHUB_REF_NAME}" -t "ghcr.io/${REPO}:latest" .
           docker push "ghcr.io/${REPO}:${GITHUB_REF_NAME}"
           docker push "ghcr.io/${REPO}:latest"
