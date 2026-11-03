@@ -748,7 +748,7 @@ function NimbusApp() {
         ) : null}
       </div>
 
-      <Footer version={bootstrap?.version || '1.0.1'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
+      <Footer version={bootstrap?.version || '1.0.2'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
 
       <UploadDialog
         open={uploadOpen}

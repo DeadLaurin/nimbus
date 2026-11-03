@@ -103,7 +103,7 @@ export function AdminPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '1.0.1'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '1.0.2'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner

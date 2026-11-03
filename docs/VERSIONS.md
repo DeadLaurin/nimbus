@@ -16,6 +16,7 @@ small, independently reviewable subversions on `main`.
 | 0.6.0 | Folder privacy/public galleries, upload blacklist, line charts, security audit | `feat: add folder visibility and upload policy controls` |
 | 1.0.0 | Long-range admin analytics, short-link management, status page, mobile polish, Zipline import docs | `feat: release Nimbus 1.0` |
 | 1.0.1 | Remove the profile data-directory banner | `chore: remove profile data banner` |
+| 1.0.2 | Real client IPs behind external reverse proxies | `fix: release Nimbus 1.0.2` |
 
 ## 1.0 preparation
 

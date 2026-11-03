@@ -3,6 +3,15 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.2] - 2026-11-04
+
+### Fixed
+
+- Real client IPs behind a reverse proxy on another host: the trusted proxy list
+  was hardcoded to loopback, so uploads, audit entries, and rate limits recorded
+  the proxy address instead of the visitor. Additional proxies (nginx, Caddy,
+  Nginx Proxy Manager, ...) are now listed in `NIMBUS_TRUSTED_PROXIES`.
+
 ## [1.0.1] - 2026-11-03
 
 ### Removed
