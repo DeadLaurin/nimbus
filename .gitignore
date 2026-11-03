@@ -6,3 +6,4 @@ data
 .run
 *.log
 .DS_Store
+.npm/
