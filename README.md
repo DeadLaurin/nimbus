@@ -36,6 +36,8 @@ instance is served.
   links, copy on, random filenames, no compression, and metadata stripping on.
 - Raw and embedded preview links for every file, with an admin switch to always
   serve raw files instead.
+- Nimbus-styled embedded PDF viewer with metadata, open/download actions, and a
+  framed full-height reader; public preview headers link back to the home page.
 - Automatic clipboard copy after upload, plus a mobile-friendly link dialog.
 
 ### Accounts and administration

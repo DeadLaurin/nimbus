@@ -3,6 +3,19 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-11-04
+
+### Added
+
+- A Nimbus-styled embedded PDF viewer on public preview pages (`/p/...`) with a
+  PDF badge, file metadata, open/download actions, and a full-height framed
+  viewer. The file-detail modal in the app now uses the same framed PDF layout.
+
+### Fixed
+
+- The Nimbus logo and site name in public preview, folder-gallery, and
+  password-gate headers now link back to the instance home page.
+
 ## [1.2.0] - 2026-11-04
 
 ### Added

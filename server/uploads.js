@@ -983,16 +983,25 @@ ${previewFontCss()}
 *{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(800px 520px at 78% -10%,color-mix(in oklch,var(--primary) 9%,transparent),transparent 65%),var(--bg);color:var(--fg);font-family:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.5}
 body:before{content:"";position:fixed;inset:0;pointer-events:none;background-image:linear-gradient(to right,color-mix(in oklch,var(--line) 32%,transparent) 1px,transparent 1px),linear-gradient(to bottom,color-mix(in oklch,var(--line) 32%,transparent) 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(ellipse at 50% 0%,#000 0%,transparent 72%);opacity:.32}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;border-bottom:1px solid color-mix(in oklch,var(--line) 65%,transparent);background:color-mix(in oklch,var(--bg) 86%,transparent);backdrop-filter:blur(18px);position:sticky;top:0;z-index:2}
-.mark{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:9px;background:var(--primary);color:var(--primary-fg);font-weight:800}.brand{display:flex;align-items:center;gap:10px;min-width:0;font-weight:650;letter-spacing:-.025em}.brand svg{width:30px;height:30px;flex:none;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.25)}.brand-name{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.brand-sub{display:block;margin-top:1px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+.mark{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:9px;background:var(--primary);color:var(--primary-fg);font-weight:800}.brand{display:flex;align-items:center;gap:10px;min-width:0;font-weight:650;letter-spacing:-.025em;color:inherit;text-decoration:none;border-radius:10px;outline-offset:3px}.brand:hover .brand-name,.brand:hover strong{color:var(--primary)}.brand svg{width:30px;height:30px;flex:none;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.25)}.brand-name{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:color .15s}.brand-sub{display:block;margin-top:1px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
 .actions{display:flex;gap:7px;flex-wrap:wrap}.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;background:color-mix(in oklch,var(--card) 84%,transparent);color:var(--fg);padding:7px 10px;font-size:12px;font-weight:550;text-decoration:none}.btn:hover{background:color-mix(in oklch,var(--card) 100%,transparent)}.btn.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-fg);font-weight:700}.btn.primary:hover{filter:brightness(1.05)}
 main{width:min(1080px,100%);margin:0 auto;padding:22px 16px 60px}figure{margin:0;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 78%,transparent);overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.32);backdrop-filter:blur(10px)}
 img,video{display:block;width:100%;max-height:76dvh;object-fit:contain;background:oklch(0.07 0.01 260)}audio{width:calc(100% - 32px);margin:32px 16px}
 .document{display:grid;place-items:center;min-height:340px;gap:12px;background:oklch(0.07 0.01 260);color:var(--muted);text-align:center;padding:28px}.document span{display:grid;place-items:center;width:84px;height:104px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--primary);font-weight:800;font-size:18px;letter-spacing:.08em}.document p{max-width:90%;overflow-wrap:anywhere;color:var(--fg);font-weight:550}
 figcaption{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 16px;border-top:1px solid color-mix(in oklch,var(--line) 45%,transparent);font-size:12px;color:var(--muted)}figcaption strong{color:var(--fg);font-weight:600;overflow-wrap:anywhere}
+.pdf{overflow:hidden;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 78%,transparent);box-shadow:0 28px 80px rgba(0,0,0,.32);backdrop-filter:blur(10px)}
+.pdf-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid color-mix(in oklch,var(--line) 55%,transparent);background:linear-gradient(90deg,color-mix(in oklch,var(--primary) 7%,transparent),transparent 55%)}
+.pdf-chip{display:inline-grid;place-items:center;min-width:42px;height:32px;padding:0 9px;border-radius:9px;border:1px solid color-mix(in oklch,var(--primary) 35%,var(--line));background:color-mix(in oklch,var(--primary) 14%,transparent);color:var(--primary);font-size:10px;font-weight:800;letter-spacing:.12em}
+.pdf-title{display:flex;min-width:0;flex:1;flex-direction:column;gap:1px}.pdf-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;color:var(--fg)}.pdf-title span{font-size:10px;color:var(--muted)}
+.pdf-actions{display:flex;gap:7px;flex-wrap:wrap}
+.pdf-stage{position:relative;height:clamp(480px,74dvh,960px);background:oklch(0.07 0.01 260)}
+.pdf-stage iframe{display:block;width:100%;height:100%;border:0;background:#fff}
+.pdf-foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 13px;border-top:1px solid color-mix(in oklch,var(--line) 45%,transparent);font-size:10px;color:var(--muted)}
+@media(max-width:600px){.pdf{border-radius:14px}.pdf-stage{height:72dvh}.pdf-actions .btn{padding:6px 8px;font-size:11px}}
 @media(max-width:600px){.bar{padding:9px 10px}.brand-sub{display:none}.brand svg{width:28px;height:28px}main{padding:10px 8px 32px}figure{border-radius:14px}.btn{padding:6px 8px;font-size:11px}}
 </style></head>
 <body><main class="card">
-<div class="brand"><div class="mark">N</div><strong>Nimbus</strong></div>
+<a class="brand" href="/" title="Open Nimbus"><div class="mark">N</div><strong>Nimbus</strong></a>
 <h1>This file is protected</h1>
 <p>Enter the password shared with you to open <span class="file">${title}</span>.</p>
 <form method="post" action="/u/${encodeURIComponent(name)}/unlock">
@@ -1233,7 +1242,7 @@ main{width:min(1080px,100%);margin:0 auto;padding:26px 16px 60px}header.page{dis
 .empty{border:1px dashed var(--line);border-radius:16px;padding:52px 20px;text-align:center;color:var(--muted);font-size:13px}
 @media(max-width:600px){main{padding:18px 10px 40px}.grid{grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:9px}.brand-sub{display:none}}
 </style></head>
-<body><header class="bar"><div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#e9a24b"/><g transform="translate(14 14) scale(1.5)" fill="none" stroke="#1b140b" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/></g></svg><div><span class="brand-name">${siteName}</span><span class="brand-sub">Public folder</span></div></div></header>
+<body><header class="bar"><a class="brand" href="/" title="Open ${siteName}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#e9a24b"/><g transform="translate(14 14) scale(1.5)" fill="none" stroke="#1b140b" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/></g></svg><div><span class="brand-name">${siteName}</span><span class="brand-sub">Public folder</span></div></a></header>
 <main><header class="page"><div><h1>${escapeHtml(folder.name)}</h1><p>Shared by @${escapeHtml(folder.owner_name)} · ${files.length} file${files.length === 1 ? '' : 's'} · ${escapeHtml(formatBytes(totalBytes))}</p></div><div class="head-actions"><span class="count">Public folder</span>${dropLink}</div></header>
 ${files.length ? `<div class="grid">${cards}</div>` : '<div class="empty">This folder is empty.</div>'}
 </main></body></html>`);
@@ -1272,6 +1281,9 @@ fileRouter.get('/p/:name', (req, res) => {
   const raw = escapeHtml(rawPath);
   const thumb = serialized.thumbnailUrl ? escapeHtml(serialized.thumbnailUrl) : raw;
   const kind = fileKind(file.mime, file.ext);
+  const isPdf =
+    String(file.mime || '').toLowerCase() === 'application/pdf' ||
+    String(file.ext || '').toLowerCase() === 'pdf';
   const media = kind === 'image'
     ? `<img src="${raw}" alt="${name}">`
     : kind === 'video'
@@ -1279,9 +1291,20 @@ fileRouter.get('/p/:name', (req, res) => {
       : kind === 'audio'
         ? `<audio src="${raw}" controls></audio>`
         : `<div class="document"><span>${escapeHtml((file.ext || 'FILE').toUpperCase())}</span><p>${name}</p></div>`;
+  const pdfViewer = isPdf
+    ? `<div class="pdf">
+        <div class="pdf-bar">
+          <span class="pdf-chip">PDF</span>
+          <div class="pdf-title"><strong>${name}</strong><span>${escapeHtml(formatBytes(file.size))}${file.views ? ` · ${file.views} views` : ''}</span></div>
+          <div class="pdf-actions"><a class="btn" href="${raw}" target="_blank" rel="noreferrer">Open in new tab</a><a class="btn primary" href="${raw}" download>Download</a></div>
+        </div>
+        <div class="pdf-stage"><iframe src="${raw}#toolbar=1&amp;navpanes=0&amp;view=FitH" title="${name}" loading="lazy"></iframe></div>
+        <div class="pdf-foot"><span>Embedded PDF viewer</span><span>Scroll, zoom, and print from the viewer toolbar.</span></div>
+      </div>`
+    : `<figure>${media}<figcaption><strong>${name}</strong><span>${escapeHtml(formatBytes(file.size))}${file.views ? ` · ${file.views} views` : ''}</span></figcaption></figure>`;
   const siteName = escapeHtml(getSetting('site_name', 'Nimbus'));
   res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; media-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'");
+  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; media-src 'self'; frame-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'");
   res.type('html').send(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${name} · ${siteName}</title>
@@ -1295,16 +1318,25 @@ ${previewFontCss()}
 *{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(800px 520px at 78% -10%,color-mix(in oklch,var(--primary) 9%,transparent),transparent 65%),var(--bg);color:var(--fg);font-family:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.5}
 body:before{content:"";position:fixed;inset:0;pointer-events:none;background-image:linear-gradient(to right,color-mix(in oklch,var(--line) 32%,transparent) 1px,transparent 1px),linear-gradient(to bottom,color-mix(in oklch,var(--line) 32%,transparent) 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(ellipse at 50% 0%,#000 0%,transparent 72%);opacity:.32}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;border-bottom:1px solid color-mix(in oklch,var(--line) 65%,transparent);background:color-mix(in oklch,var(--bg) 86%,transparent);backdrop-filter:blur(18px);position:sticky;top:0;z-index:2}
-.mark{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:9px;background:var(--primary);color:var(--primary-fg);font-weight:800}.brand{display:flex;align-items:center;gap:10px;min-width:0;font-weight:650;letter-spacing:-.025em}.brand svg{width:30px;height:30px;flex:none;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.25)}.brand-name{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.brand-sub{display:block;margin-top:1px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+.mark{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:9px;background:var(--primary);color:var(--primary-fg);font-weight:800}.brand{display:flex;align-items:center;gap:10px;min-width:0;font-weight:650;letter-spacing:-.025em;color:inherit;text-decoration:none;border-radius:10px;outline-offset:3px}.brand:hover .brand-name,.brand:hover strong{color:var(--primary)}.brand svg{width:30px;height:30px;flex:none;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.25)}.brand-name{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:color .15s}.brand-sub{display:block;margin-top:1px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
 .actions{display:flex;gap:7px;flex-wrap:wrap}.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;background:color-mix(in oklch,var(--card) 84%,transparent);color:var(--fg);padding:7px 10px;font-size:12px;font-weight:550;text-decoration:none}.btn:hover{background:color-mix(in oklch,var(--card) 100%,transparent)}.btn.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-fg);font-weight:700}.btn.primary:hover{filter:brightness(1.05)}
 main{width:min(1080px,100%);margin:0 auto;padding:22px 16px 60px}figure{margin:0;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 78%,transparent);overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.32);backdrop-filter:blur(10px)}
 img,video{display:block;width:100%;max-height:76dvh;object-fit:contain;background:oklch(0.07 0.01 260)}audio{width:calc(100% - 32px);margin:32px 16px}
 .document{display:grid;place-items:center;min-height:340px;gap:12px;background:oklch(0.07 0.01 260);color:var(--muted);text-align:center;padding:28px}.document span{display:grid;place-items:center;width:84px;height:104px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--primary);font-weight:800;font-size:18px;letter-spacing:.08em}.document p{max-width:90%;overflow-wrap:anywhere;color:var(--fg);font-weight:550}
 figcaption{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 16px;border-top:1px solid color-mix(in oklch,var(--line) 45%,transparent);font-size:12px;color:var(--muted)}figcaption strong{color:var(--fg);font-weight:600;overflow-wrap:anywhere}
+.pdf{overflow:hidden;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 78%,transparent);box-shadow:0 28px 80px rgba(0,0,0,.32);backdrop-filter:blur(10px)}
+.pdf-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid color-mix(in oklch,var(--line) 55%,transparent);background:linear-gradient(90deg,color-mix(in oklch,var(--primary) 7%,transparent),transparent 55%)}
+.pdf-chip{display:inline-grid;place-items:center;min-width:42px;height:32px;padding:0 9px;border-radius:9px;border:1px solid color-mix(in oklch,var(--primary) 35%,var(--line));background:color-mix(in oklch,var(--primary) 14%,transparent);color:var(--primary);font-size:10px;font-weight:800;letter-spacing:.12em}
+.pdf-title{display:flex;min-width:0;flex:1;flex-direction:column;gap:1px}.pdf-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;color:var(--fg)}.pdf-title span{font-size:10px;color:var(--muted)}
+.pdf-actions{display:flex;gap:7px;flex-wrap:wrap}
+.pdf-stage{position:relative;height:clamp(480px,74dvh,960px);background:oklch(0.07 0.01 260)}
+.pdf-stage iframe{display:block;width:100%;height:100%;border:0;background:#fff}
+.pdf-foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 13px;border-top:1px solid color-mix(in oklch,var(--line) 45%,transparent);font-size:10px;color:var(--muted)}
+@media(max-width:600px){.pdf{border-radius:14px}.pdf-stage{height:72dvh}.pdf-actions .btn{padding:6px 8px;font-size:11px}}
 @media(max-width:600px){.bar{padding:9px 10px}.brand-sub{display:none}.brand svg{width:28px;height:28px}main{padding:10px 8px 32px}figure{border-radius:14px}.btn{padding:6px 8px;font-size:11px}}
 </style></head>
-<body><header class="bar"><div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#e9a24b"/><g transform="translate(14 14) scale(1.5)" fill="none" stroke="#1b140b" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/></g></svg><div><span class="brand-name">${siteName}</span><span class="brand-sub">File preview</span></div></div><div class="actions"><a class="btn" href="${raw}">Raw file</a><a class="btn primary" href="${raw}" download>Download</a></div></header>
-<main><figure>${media}<figcaption><strong>${name}</strong><span>${escapeHtml(formatBytes(file.size))}${file.views ? ` · ${file.views} views` : ''}</span></figcaption></figure></main></body></html>`);
+<body><header class="bar"><a class="brand" href="/" title="Open ${siteName}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#e9a24b"/><g transform="translate(14 14) scale(1.5)" fill="none" stroke="#1b140b" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/></g></svg><div><span class="brand-name">${siteName}</span><span class="brand-sub">File preview</span></div></a><div class="actions"><a class="btn" href="${raw}">Raw file</a><a class="btn primary" href="${raw}" download>Download</a></div></header>
+<main>${pdfViewer}</main></body></html>`);
 });
 
 fileRouter.get('/u/:name', (req, res, next) => serveStoredFile(req, res, next));

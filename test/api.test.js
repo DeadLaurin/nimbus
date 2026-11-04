@@ -602,7 +602,9 @@ test('folders can be published and unpublished', async () => {
   assert.match(published.body.folder.publicUrl, /\/f\//);
   const page = await api(`/f/${id}`);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Public folder/);
+  const folderHtml = await page.text();
+  assert.match(folderHtml, /Public folder/);
+  assert.match(folderHtml, /class="brand" href="\/"/);
   const hidden = await json(`/api/folders/${id}`, {
     method: 'PATCH',
     headers: auth(adminCookie, { 'content-type': 'application/json' }),
@@ -1172,7 +1174,31 @@ test('original filenames and preview links work, and preview pages can be disabl
   const preview = await api(new URL(file.previewUrl).pathname);
   assert.equal(preview.status, 200);
   assert.match(preview.headers.get('content-type') || '', /text\/html/);
-  assert.match(await preview.text(), /<img src="\/u\//);
+  const previewHtml = await preview.text();
+  assert.match(previewHtml, /<img src="\/u\//);
+  assert.match(previewHtml, /class="brand" href="\/"/);
+  assert.doesNotMatch(previewHtml, /class="pdf"/);
+
+  const pdfForm = new FormData();
+  pdfForm.append(
+    'file',
+    new Blob([Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF')], {
+      type: 'application/pdf',
+    }),
+    'sample-document.pdf',
+  );
+  const pdfUpload = await json('/api/upload', {
+    method: 'POST',
+    headers: { cookie: adminCookie, 'x-zipline-format': 'name' },
+    body: pdfForm,
+  });
+  assert.equal(pdfUpload.response.status, 200);
+  const pdfPreview = await api(new URL(pdfUpload.body.files[0].previewUrl).pathname);
+  assert.equal(pdfPreview.status, 200);
+  const pdfHtml = await pdfPreview.text();
+  assert.match(pdfHtml, /class="pdf"/);
+  assert.match(pdfHtml, /<iframe/);
+  assert.match(pdfPreview.headers.get('content-security-policy') || '', /frame-src 'self'/);
 
   const disabled = await json('/api/admin/settings', {
     method: 'PATCH',

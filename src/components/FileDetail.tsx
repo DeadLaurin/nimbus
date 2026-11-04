@@ -200,11 +200,33 @@ export function FileDetail({
                 <audio src={file.url} controls className="mt-4 w-full" />
               </div>
             ) : file.mime === 'application/pdf' ? (
-              <iframe
-                src={file.url}
-                title={file.originalName}
-                className="relative h-[58vh] w-full rounded-lg border border-border/30 bg-card"
-              />
+              <div className="relative flex h-[62vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-border/50 bg-card/80 shadow-2xl shadow-black/40">
+                <div className="flex shrink-0 items-center gap-2 border-b border-border/40 bg-card/90 px-3 py-2">
+                  <span className="inline-grid min-w-11 place-items-center rounded-md border border-primary/30 bg-primary/15 px-2 py-1 text-[10px] font-extrabold tracking-[0.12em] text-primary">
+                    PDF
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-medium">{file.originalName}</p>
+                    <p className="text-2xs text-muted-foreground">
+                      {formatBytes(file.size)} · Embedded viewer
+                    </p>
+                  </div>
+                  <a
+                    href={file.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={buttonStyles({ variant: 'outline', size: 'sm' })}
+                  >
+                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                    Open
+                  </a>
+                </div>
+                <iframe
+                  src={`${file.url}#toolbar=1&navpanes=0&view=FitH`}
+                  title={file.originalName}
+                  className="min-h-0 w-full flex-1 border-0 bg-white"
+                />
+              </div>
             ) : (
               <div className="relative flex flex-col items-center">
                 <div className="grid size-20 place-items-center rounded-3xl border border-border/50 bg-card/80 text-muted-foreground shadow-2xl shadow-black/40">
