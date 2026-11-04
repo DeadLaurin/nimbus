@@ -17,6 +17,7 @@ small, independently reviewable subversions on `main`.
 | 1.0.0 | Long-range admin analytics, short-link management, status page, mobile polish, Zipline import docs | `feat: release Nimbus 1.0` |
 | 1.0.1 | Remove the profile data-directory banner | `chore: remove profile data banner` |
 | 1.0.2 | Real client IPs behind external reverse proxies | `fix: release Nimbus 1.0.2` |
+| 1.1.0 | Admin file quarantine and a blocking password-change screen for imported/reset accounts | `feat: quarantine files and fix pending password gate` |
 
 ## 1.0 preparation
 

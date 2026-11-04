@@ -876,6 +876,10 @@ function serveStoredFile(req, res, next, { thumbnail = false } = {}) {
     res.status(410).type('text/plain').send('File expired');
     return;
   }
+  if (file.quarantined && req.user?.role !== 'admin') {
+    res.status(404).type('text/plain').send('File not found');
+    return;
+  }
   if (getSetting('lockdown') === '1' && req.user?.role !== 'admin') {
     res
       .status(503)
@@ -986,7 +990,7 @@ fileRouter.get('/f/:id', (req, res) => {
       `SELECT f.*, fo.name AS folder_name, u.username AS owner_name FROM files f
        JOIN users u ON u.id = f.user_id
        LEFT JOIN folders fo ON fo.id = f.folder_id
-       WHERE f.folder_id = ? AND (f.expires_at IS NULL OR f.expires_at > ?)
+       WHERE f.folder_id = ? AND f.quarantined = 0 AND (f.expires_at IS NULL OR f.expires_at > ?)
        ORDER BY f.created_at DESC LIMIT 200`,
     )
     .all(folder.id, nowIso());
@@ -1041,6 +1045,10 @@ fileRouter.get('/p/:name', (req, res) => {
   if (expiredFile(file)) {
     deleteFileRecord(file).catch(() => {});
     res.status(410).type('text/plain').send('File expired');
+    return;
+  }
+  if (file.quarantined && req.user?.role !== 'admin') {
+    res.status(404).type('text/plain').send('File not found');
     return;
   }
   if (getSetting('lockdown') === '1' && req.user?.role !== 'admin') {

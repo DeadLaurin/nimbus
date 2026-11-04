@@ -101,6 +101,10 @@ db.exec(`
     upload_ip TEXT,
     upload_user_agent TEXT,
     uploaded_public INTEGER NOT NULL DEFAULT 0,
+    quarantined INTEGER NOT NULL DEFAULT 0,
+    quarantined_at TEXT,
+    quarantined_by TEXT,
+    quarantine_reason TEXT,
     folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL
   );
 
@@ -230,6 +234,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_files_user ON files(user_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_files_expires ON files(expires_at);
   CREATE INDEX IF NOT EXISTS idx_files_folder ON files(folder_id);
+  CREATE INDEX IF NOT EXISTS idx_files_quarantined ON files(quarantined, quarantined_at DESC);
   CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
   CREATE INDEX IF NOT EXISTS idx_short_links_created ON short_links(created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at DESC);
@@ -292,6 +297,13 @@ if (tableExists('files')) {
   ensureColumn('files', 'upload_ip TEXT');
   ensureColumn('files', 'upload_user_agent TEXT');
   ensureColumn('files', 'uploaded_public INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('files', 'quarantined INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('files', 'quarantined_at TEXT');
+  ensureColumn('files', 'quarantined_by TEXT');
+  ensureColumn('files', 'quarantine_reason TEXT');
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_files_quarantined ON files(quarantined, quarantined_at DESC)',
+  );
 }
 
 export function nowIso() {

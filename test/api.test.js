@@ -797,6 +797,45 @@ test('upload IP is attached and exposed only to admins', async () => {
   assert.equal(aliceEntry.uploadIp, undefined);
 });
 
+test('admin can quarantine and release a sketchy file', async () => {
+  const target = await json('/api/admin/files/' + aliceFileId + '/quarantine', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ reason: 'unsolicited executable' }),
+  });
+  assert.equal(target.response.status, 200);
+  assert.equal(target.body.file.quarantined, true);
+  assert.equal(target.body.file.quarantineReason, 'unsolicited executable');
+
+  const aliceList = await json('/api/files', { headers: { cookie: aliceCookie } });
+  assert.equal(aliceList.body.files.some((file) => file.id === aliceFileId), false);
+  const ownerView = await api(`/api/files/${aliceFileId}`, { headers: { cookie: aliceCookie } });
+  assert.equal(ownerView.status, 404);
+  const publicRaw = await api(new URL(aliceFileUrl).pathname);
+  assert.equal(publicRaw.status, 404);
+
+  const adminList = await json('/api/files?quarantine=only', { headers: { cookie: adminCookie } });
+  assert.ok(adminList.body.files.some((file) => file.id === aliceFileId));
+  const queue = await json('/api/admin/quarantine', { headers: { cookie: adminCookie } });
+  assert.ok(queue.body.files.some((file) => file.id === aliceFileId));
+
+  const memberDenied = await api(`/api/admin/files/${aliceFileId}/quarantine`, {
+    method: 'POST',
+    headers: auth(aliceCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ reason: 'nope' }),
+  });
+  assert.equal(memberDenied.status, 403);
+
+  const released = await json(`/api/admin/files/${aliceFileId}/quarantine`, {
+    method: 'DELETE',
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(released.response.status, 200);
+  assert.equal(released.body.file.quarantined, false);
+  const aliceAgain = await json('/api/files', { headers: { cookie: aliceCookie } });
+  assert.ok(aliceAgain.body.files.some((file) => file.id === aliceFileId));
+});
+
 test('invite links allow self registration once', async () => {
   const created = await json('/api/admin/invites', {
     method: 'POST',

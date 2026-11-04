@@ -10,6 +10,7 @@ import {
   FileVideo,
   LockKeyhole,
   MoreHorizontal,
+  ShieldAlert,
   Trash2,
 } from 'lucide-react';
 import type { FileItem } from '../lib/types';
@@ -117,6 +118,12 @@ export function FileCard({
             >
               <CalendarClock className="size-3" aria-hidden="true" />
               Temporary
+            </span>
+          ) : null}
+          {file.quarantined ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-black/45 px-2 py-0.5 text-2xs font-bold uppercase tracking-wider text-destructive backdrop-blur-md">
+              <ShieldAlert className="size-3" aria-hidden="true" />
+              Quarantined
             </span>
           ) : null}
           {showOwner && file.ownerName ? (
@@ -250,6 +257,13 @@ export function FileRow({
               <span className="text-muted-foreground/50">·</span>
               <LockKeyhole className="size-3" aria-hidden="true" />
               <span>Locked</span>
+            </>
+          ) : null}
+          {file.quarantined ? (
+            <>
+              <span className="text-muted-foreground/50">·</span>
+              <ShieldAlert className="size-3 text-destructive" aria-hidden="true" />
+              <span className="text-destructive">Quarantined</span>
             </>
           ) : null}
         </p>

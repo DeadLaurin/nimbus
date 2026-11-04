@@ -26,6 +26,7 @@ import {
   Search,
   Server,
   ShieldCheck,
+  ShieldAlert,
   ShieldOff,
   Terminal,
   Trash2,
@@ -45,6 +46,7 @@ import type {
   BackupSettings,
   Bootstrap,
   CaddyStatus,
+  FileItem,
   UpdateStatus,
   User,
 } from '../lib/types';
@@ -56,6 +58,7 @@ import {
   buttonStyles,
   ConfirmDialog,
   CopyButton,
+  EmptyState,
   Input,
   Label,
   Modal,
@@ -69,7 +72,7 @@ import {
   useToast,
 } from '../components/ui';
 
-type AdminTab = 'overview' | 'users' | 'invites' | 'statistics' | 'audit' | 'reports' | 'backups' | 'server' | 'logs' | 'settings';
+type AdminTab = 'overview' | 'users' | 'invites' | 'statistics' | 'audit' | 'reports' | 'quarantine' | 'backups' | 'server' | 'logs' | 'settings';
 
 export function AdminPage({
   user,
@@ -103,7 +106,7 @@ export function AdminPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '1.0.2'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '1.1.0'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner
@@ -126,6 +129,7 @@ export function AdminPage({
           { value: 'statistics', label: 'Statistics', icon: <BarChart3 className="size-3.5" aria-hidden="true" /> },
           { value: 'audit', label: 'Audit', icon: <ScrollText className="size-3.5" aria-hidden="true" /> },
           { value: 'reports', label: 'Reports', icon: <Flag className="size-3.5" aria-hidden="true" /> },
+          { value: 'quarantine', label: 'Quarantine', icon: <ShieldAlert className="size-3.5" aria-hidden="true" /> },
           { value: 'backups', label: 'Backups', icon: <Archive className="size-3.5" aria-hidden="true" /> },
           { value: 'server', label: 'Server', icon: <Server className="size-3.5" aria-hidden="true" /> },
           { value: 'logs', label: 'Logs', icon: <Terminal className="size-3.5" aria-hidden="true" /> },
@@ -139,6 +143,7 @@ export function AdminPage({
       {tab === 'statistics' ? <StatisticsTab onViewUserFiles={onViewUserFiles} onOpenFile={onOpenFile} /> : null}
       {tab === 'audit' ? <AuditTab /> : null}
       {tab === 'reports' ? <ReportsTab onChanged={onDataChanged} /> : null}
+      {tab === 'quarantine' ? <QuarantineTab onChanged={onDataChanged} /> : null}
       {tab === 'backups' ? <BackupsTab /> : null}
       {tab === 'server' ? (
         <ServerTab onSettingsChanged={onSettingsChanged} onDataChanged={onDataChanged} />
@@ -176,11 +181,12 @@ function OverviewTab({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-5">
         <StatCard icon={Users} label="Users" value={String(data.users.total)} note={`${data.users.active} active · ${data.users.locked} locked`} onClick={() => onTab('users')} />
         <StatCard icon={HardDrive} label="Storage" value={formatBytes(data.files.bytes)} note={`${data.files.total} file${data.files.total === 1 ? '' : 's'}`} />
         <StatCard icon={FileText} label="Views" value={String(data.files.views)} note="Across all files" />
         <StatCard icon={Flag} label="Open reports" value={String(data.reports.open)} note="Awaiting review" warning={data.reports.open > 0} onClick={() => onTab('reports')} />
+        <StatCard icon={ShieldAlert} label="Quarantined" value={String(data.quarantine?.count || 0)} note="Files held for review" warning={(data.quarantine?.count || 0) > 0} onClick={() => onTab('quarantine')} />
       </div>
 
       <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
@@ -1182,6 +1188,178 @@ function SecretModal({
 }
 
 // ---- Reports -------------------------------------------------------------
+
+function QuarantineTab({ onChanged }: { onChanged: () => void }) {
+  const [files, setFiles] = useState<FileItem[]>([]);
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState('');
+  const [deleting, setDeleting] = useState<FileItem | null>(null);
+  const { notify } = useToast();
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    const params = new URLSearchParams();
+    if (query.trim()) params.set('q', query.trim());
+    api
+      .get<{ files: FileItem[] }>(`/api/admin/quarantine?${params.toString()}`)
+      .then((result) => {
+        if (!cancelled) setFiles(result.files);
+      })
+      .catch(() => {
+        if (!cancelled) setFiles([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [query]);
+
+  async function release(file: FileItem) {
+    setBusyId(file.id);
+    try {
+      await api.delete(`/api/admin/files/${file.id}/quarantine`);
+      setFiles((current) => current.filter((item) => item.id !== file.id));
+      notify({ title: 'File released', description: file.originalName });
+      onChanged();
+    } catch (caught) {
+      notify({
+        title: 'Could not release file',
+        description: caught instanceof ApiError ? caught.message : 'Try again',
+        tone: 'error',
+      });
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function remove() {
+    if (!deleting) return;
+    setBusyId(deleting.id);
+    try {
+      await api.delete(`/api/files/${deleting.id}`);
+      setFiles((current) => current.filter((item) => item.id !== deleting.id));
+      notify({ title: 'File deleted', description: deleting.originalName });
+      setDeleting(null);
+      onChanged();
+    } catch (caught) {
+      notify({
+        title: 'Could not delete file',
+        description: caught instanceof ApiError ? caught.message : 'Try again',
+        tone: 'error',
+      });
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <section className="glass-card rounded-2xl p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-sm font-semibold tracking-tight">Quarantine</h2>
+            <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
+              Held files are hidden from their owner, public links, and folder galleries until you
+              release or delete them.
+            </p>
+          </div>
+          <div className="relative w-full sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search quarantined files…"
+              className="h-8 pl-8 text-xs"
+              aria-label="Search quarantined files"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="glass-card overflow-hidden rounded-2xl">
+        {loading ? (
+          <SpinnerBlock label="Loading quarantine…" />
+        ) : !files.length ? (
+          <EmptyState
+            icon={<ShieldCheck className="size-5" aria-hidden="true" />}
+            title="Quarantine is empty"
+            description="Flag a file as sketchy from its details panel to review it here later."
+          />
+        ) : (
+          <ul className="divide-y divide-border/30">
+            {files.map((file) => (
+              <li key={file.id} className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-lg border border-border/40 bg-secondary/40">
+                    {file.thumbnailUrl ? (
+                      <img src={file.thumbnailUrl} alt="" className="h-full w-full object-cover" loading="lazy" />
+                    ) : (
+                      <FileText className="size-4 text-muted-foreground" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-medium sm:text-sm">{file.originalName}</p>
+                    <p className="mt-0.5 truncate text-2xs text-muted-foreground">
+                      @{file.ownerName || 'unknown'} · {formatBytes(file.size)} · {formatDate(file.createdAt)}
+                    </p>
+                    {file.quarantineReason ? (
+                      <p className="mt-1 rounded-md bg-warning/10 px-2 py-1 text-2xs text-warning">
+                        {file.quarantineReason}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2 sm:justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => release(file)}
+                    disabled={busyId === file.id}
+                  >
+                    {busyId === file.id ? (
+                      <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <ShieldCheck className="size-3.5" aria-hidden="true" />
+                    )}
+                    Release
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    onClick={() => setDeleting(file)}
+                    disabled={busyId === file.id}
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                    Delete
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        title="Delete quarantined file?"
+        description={`${deleting?.originalName || 'This file'} and its thumbnail will be removed permanently.`}
+        confirmLabel="Delete file"
+        busy={busyId === deleting?.id}
+        onClose={() => {
+          if (busyId !== deleting?.id) setDeleting(null);
+        }}
+        onConfirm={remove}
+      />
+    </div>
+  );
+}
 
 function ReportsTab({ onChanged }: { onChanged: () => void }) {
   const { notify } = useToast();

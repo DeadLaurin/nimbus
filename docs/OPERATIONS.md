@@ -140,6 +140,12 @@ The utility uses the checkout's `DATA_DIR`, preserves existing admin ownership,
 creates migrated users with temporary passwords and forced password changes, and
 regenerates thumbnails. Take a backup first and test with `--dry-run`.
 
+Imported accounts first see a blocking password-change screen; their files are
+loaded as soon as the temporary password is replaced. The generated passwords are
+written to `/tmp/nimbus-import-report.json`, so copy them somewhere safe before
+the next import run overwrites that file. Administrators can also reset a password
+from **Admin → Users**.
+
 ## Uninstall
 
 Both deployment modes have an uninstaller. It preserves the database, uploads,

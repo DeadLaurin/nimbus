@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { CloudUpload, KeyRound } from 'lucide-react';
+import { CloudUpload } from 'lucide-react';
 import { api, ApiError } from './lib/api';
 import type {
   AdminUser,
@@ -15,6 +15,7 @@ import type {
 } from './lib/types';
 import { Footer, Header, type Route } from './components/Header';
 import { Login } from './components/Login';
+import { PasswordChangeGate } from './components/PasswordChangeGate';
 import { SetupWizard } from './components/SetupWizard';
 import { UploadDialog } from './components/UploadDialog';
 import { FileDetail } from './components/FileDetail';
@@ -581,6 +582,17 @@ function NimbusApp() {
   const declutter = Boolean(user.preferences.declutter);
   const confirmCopy = getConfirmCopy(confirmTarget);
 
+  if (user.mustChangePassword) {
+    return (
+      <PasswordChangeGate
+        user={user}
+        siteName={bootstrap?.name || 'Nimbus'}
+        onChangePassword={changePassword}
+        onLogout={logout}
+      />
+    );
+  }
+
   return (
     <div className="flex min-h-dvh flex-col pb-16 md:pb-0">
       <Header
@@ -607,17 +619,6 @@ function NimbusApp() {
             <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
               <p className="text-2xs font-semibold text-destructive">Lockdown mode is active: non-admin access, public uploads, registration, and public file links are disabled.</p>
               <Button variant="outline" size="sm" onClick={() => navigate('admin')}>Review in admin</Button>
-            </div>
-          </div>
-        ) : null}
-        {user.mustChangePassword && route !== 'settings' ? (
-          <div className="border-b border-warning/20 bg-warning/10 px-4 py-2">
-            <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-              <p className="flex items-center gap-1.5 text-2xs text-warning">
-                <KeyRound className="size-3.5" aria-hidden="true" />
-                Your password was reset by an administrator. Change it now.
-              </p>
-              <Button variant="outline" size="sm" onClick={() => navigate('settings')}>Change password</Button>
             </div>
           </div>
         ) : null}
@@ -748,7 +749,7 @@ function NimbusApp() {
         ) : null}
       </div>
 
-      <Footer version={bootstrap?.version || '1.0.2'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
+      <Footer version={bootstrap?.version || '1.1.0'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
 
       <UploadDialog
         open={uploadOpen}
@@ -768,6 +769,7 @@ function NimbusApp() {
         file={detailFile}
         folders={folders}
         currentUserId={user.id}
+        isAdmin={user.role === 'admin'}
         onClose={() => setDetailFile(null)}
         onDelete={(file) => deleteTarget({ kind: 'file', item: file })}
         onUpdated={(file) => {

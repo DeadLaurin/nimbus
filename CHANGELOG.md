@@ -3,6 +3,25 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-11-04
+
+### Added
+
+- **File quarantine**: administrators can flag a sketchy upload for review from its
+  details panel. Quarantined files are hidden from their owner, public file and
+  preview links, folder galleries, and ordinary library queries until an
+  administrator releases or deletes them. A new admin **Quarantine** tab lists the
+  held files with the review reason, owner, and release/delete actions, and the
+  overview shows the current quarantine count.
+
+### Fixed
+
+- Accounts with a pending password change (for example, users created by the
+  Zipline import script or reset by an administrator) saw an empty library because
+  every API request was rejected with HTTP 428. The SPA now shows a dedicated,
+  blocking password-change screen and loads the account's files as soon as the new
+  password is saved.
+
 ## [1.0.2] - 2026-11-04
 
 ### Fixed

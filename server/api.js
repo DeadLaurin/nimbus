@@ -53,7 +53,7 @@ function fileCountFor(req, scopeAll = false) {
   const values = [nowIso()];
   let where = 'expires_at IS NULL OR expires_at > ?';
   if (!scopeAll) {
-    where += ' AND user_id = ? AND uploaded_public = 0';
+    where += ' AND user_id = ? AND uploaded_public = 0 AND quarantined = 0';
     values.push(req.user.id);
   }
   return db
@@ -167,7 +167,7 @@ apiRouter.get('/stats', requireAuth, (req, res) => {
   const values = [now];
   let where = 'expires_at IS NULL OR expires_at > ?';
   if (!all) {
-    where += ' AND user_id = ? AND uploaded_public = 0';
+    where += ' AND user_id = ? AND uploaded_public = 0 AND quarantined = 0';
     values.push(req.user.id);
   }
   const expiring = db
@@ -277,10 +277,16 @@ function filesQuery(req) {
   const ownerId = resolveOwner(req);
   if (!isAdmin(req)) {
     clauses.push('f.user_id = ?');
+    clauses.push('f.quarantined = 0');
     values.push(req.user.id);
   } else if (ownerId) {
     clauses.push('f.user_id = ?');
     values.push(ownerId);
+  }
+  if (isAdmin(req)) {
+    const quarantine = String(req.query.quarantine || '').toLowerCase();
+    if (quarantine === 'only') clauses.push('f.quarantined = 1');
+    else if (quarantine === 'hide') clauses.push('f.quarantined = 0');
   }
 
   if (q) {
@@ -347,7 +353,8 @@ apiRouter.get('/user/files', requireAuth, (req, res) => {
 });
 
 function canAccessFile(req, file) {
-  return isAdmin(req) || file.user_id === req.user.id;
+  if (isAdmin(req)) return true;
+  return file.user_id === req.user.id && !file.quarantined;
 }
 
 apiRouter.get('/files/:id', requireAuth, (req, res) => {
@@ -488,7 +495,7 @@ apiRouter.get('/folders', requireAuth, (req, res) => {
     .prepare(
       `SELECT fo.*, COUNT(f.id) AS file_count, COALESCE(SUM(f.size), 0) AS bytes
        FROM folders fo
-       LEFT JOIN files f ON f.folder_id = fo.id AND (f.expires_at IS NULL OR f.expires_at > ?)
+       LEFT JOIN files f ON f.folder_id = fo.id AND (f.expires_at IS NULL OR f.expires_at > ?) AND f.quarantined = 0
        WHERE fo.user_id = ?
        GROUP BY fo.id ORDER BY fo.created_at ASC`,
     )

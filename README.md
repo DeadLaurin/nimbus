@@ -48,6 +48,9 @@ instance is served.
 - An owner filter in the admin library and a per-user "view files" action.
 - Reports for files, short links, or arbitrary URLs, with an admin review queue,
   resolution notes, and target deletion.
+- **Admin quarantine** for sketchy uploads: hold a file for later review, hide it
+  from its owner and every public link, and release or delete it from a dedicated
+  admin queue.
 - Invite links for self-registration with use limits, expiry, notes, and revocation.
 - Admin-toggleable anonymous uploads with independent file-size, storage, and
   file-count limits.

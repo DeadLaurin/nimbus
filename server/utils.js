@@ -189,6 +189,9 @@ export function serializeFile(req, file, extra = {}) {
     uploadIp: req.user?.role === 'admin' ? file.upload_ip || null : undefined,
     uploadUserAgent: req.user?.role === 'admin' ? file.upload_user_agent || null : undefined,
     viaPublic: req.user?.role === 'admin' ? Boolean(file.uploaded_public) : undefined,
+    quarantined: Boolean(file.quarantined),
+    quarantinedAt: req.user?.role === 'admin' ? file.quarantined_at || null : undefined,
+    quarantineReason: req.user?.role === 'admin' ? file.quarantine_reason || null : undefined,
     folderId: file.folder_id || null,
     folderName: file.folder_name || null,
   };

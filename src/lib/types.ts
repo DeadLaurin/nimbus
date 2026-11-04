@@ -159,6 +159,9 @@ export interface FileItem {
   uploadIp?: string | null;
   uploadUserAgent?: string | null;
   viaPublic?: boolean;
+  quarantined: boolean;
+  quarantinedAt?: string | null;
+  quarantineReason?: string | null;
   folderId: string | null;
   folderName: string | null;
 }
@@ -237,6 +240,7 @@ export interface AdminOverview {
   users: { total: number; active: number; locked: number; admins: number };
   files: { total: number; bytes: number; views: number };
   reports: { open: number };
+  quarantine?: { count: number };
   recentUsers: AdminUser[];
   recentFiles: FileItem[];
   version: string;

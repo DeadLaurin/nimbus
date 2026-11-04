@@ -406,6 +406,19 @@ return `404` when private, `503` during lockdown, and respect the global
 | `PATCH` | `/api/admin/reports/:id` | `{status,resolutionNote}` |
 | `POST` | `/api/admin/reports/:id/delete-target` | Delete reported file/link |
 
+## Quarantine
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/admin/quarantine` | Held files with owner, reason, and dates; supports `q` |
+| `POST` | `/api/admin/files/:id/quarantine` | Hold a file; body `{reason}` (optional, max 500 chars) |
+| `DELETE` | `/api/admin/files/:id/quarantine` | Release a held file |
+
+Quarantined files disappear from the owner's library, `GET /api/files/:id`, raw
+(`/u/...`) and thumbnail (`/t/...`) links, preview pages (`/p/...`), and public
+folder galleries. Administrators can still inspect and download them, and can
+filter the admin library with `GET /api/files?quarantine=only` (or `hide`).
+
 ### Site settings
 
 `GET /api/admin/settings` and `PATCH /api/admin/settings` manage site name, site

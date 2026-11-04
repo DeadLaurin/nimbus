@@ -14,6 +14,7 @@ import {
   LoaderCircle,
   LockKeyhole,
   Pencil,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -36,6 +37,7 @@ export function FileDetail({
   file,
   folders,
   currentUserId,
+  isAdmin = false,
   onClose,
   onDelete,
   onUpdated,
@@ -43,6 +45,7 @@ export function FileDetail({
   file: FileItem | null;
   folders: Folder[];
   currentUserId: string;
+  isAdmin?: boolean;
   onClose: () => void;
   onDelete: (file: FileItem) => void;
   onUpdated: (file: FileItem) => void;
@@ -59,6 +62,9 @@ export function FileDetail({
   const [editFolder, setEditFolder] = useState('');
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState('');
+  const [quarantineOpen, setQuarantineOpen] = useState(false);
+  const [quarantineReason, setQuarantineReason] = useState('');
+  const [quarantineBusy, setQuarantineBusy] = useState(false);
   const { notify } = useToast();
   const isOwner = Boolean(file && file.ownerId === currentUserId);
 
@@ -68,6 +74,8 @@ export function FileDetail({
     setCopiedShort(false);
     setEditOpen(false);
     setEditError('');
+    setQuarantineOpen(false);
+    setQuarantineReason('');
   }, [file?.id]);
 
   function openEdit() {
@@ -107,8 +115,36 @@ export function FileDetail({
     }
   }
 
-  async function shorten() {
-    if (!file) return;
+  async function toggleQuarantine() {
+    if (!file || quarantineBusy) return;
+    setQuarantineBusy(true);
+    try {
+      const result = file.quarantined
+        ? await api.delete<{ file: FileItem }>(`/api/admin/files/${file.id}/quarantine`)
+        : await api.post<{ file: FileItem }>(`/api/admin/files/${file.id}/quarantine`, {
+            reason: quarantineReason.trim(),
+          });
+      onUpdated(result.file);
+      setQuarantineOpen(false);
+      setQuarantineReason('');
+      notify({
+        title: file.quarantined ? 'File released' : 'File quarantined',
+        description: file.quarantined
+          ? 'The owner can see and share this file again.'
+          : 'Hidden from the owner and public links until you release it.',
+      });
+    } catch (caught) {
+      notify({
+        title: 'Could not update quarantine',
+        description: caught instanceof ApiError ? caught.message : 'Try again',
+        tone: 'error',
+      });
+    } finally {
+      setQuarantineBusy(false);
+    }
+  }
+
+  async function shorten() {    if (!file) return;
     setShortBusy(true);
     try {
       const result = await api.post<{ link: ShortLink }>('/api/short-links', { url: file.shareUrl || file.url });
@@ -196,6 +232,12 @@ export function FileDetail({
                     Protected
                   </Badge>
                 ) : null}
+                {file.quarantined ? (
+                  <Badge variant="destructive">
+                    <ShieldAlert className="size-3" aria-hidden="true" />
+                    Quarantined
+                  </Badge>
+                ) : null}
                 {file.expiresAt ? (
                   <Badge variant="outline">
                     <CalendarClock className="size-3" aria-hidden="true" />
@@ -264,7 +306,65 @@ export function FileDetail({
                   <Trash2 className="size-3.5" aria-hidden="true" />
                   Delete
                 </Button>
+                {isAdmin ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setQuarantineOpen((open) => !open)}
+                    disabled={quarantineBusy}
+                  >
+                    {file.quarantined ? (
+                      <ShieldCheck className="size-3.5" aria-hidden="true" />
+                    ) : (
+                      <ShieldAlert className="size-3.5" aria-hidden="true" />
+                    )}
+                    {file.quarantined ? 'Release' : 'Quarantine'}
+                  </Button>
+                ) : null}
               </div>
+
+              {isAdmin && quarantineOpen ? (
+                <div className="mt-2 rounded-lg border border-warning/25 bg-warning/[0.06] p-2.5">
+                  {file.quarantined ? (
+                    <p className="text-2xs leading-relaxed text-muted-foreground">
+                      Release this file so the owner and public links can reach it again.
+                    </p>
+                  ) : (
+                    <>
+                      <Label htmlFor="quarantine-reason">Reason (optional)</Label>
+                      <Input
+                        id="quarantine-reason"
+                        value={quarantineReason}
+                        onChange={(event) => setQuarantineReason(event.target.value.slice(0, 500))}
+                        placeholder="Why is this file being reviewed?"
+                        className="mt-1.5 h-8 text-xs"
+                      />
+                    </>
+                  )}
+                  <div className="mt-2 flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setQuarantineOpen(false)}
+                      disabled={quarantineBusy}
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="button" size="sm" onClick={toggleQuarantine} disabled={quarantineBusy}>
+                      {quarantineBusy ? (
+                        <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                      ) : file.quarantined ? (
+                        <ShieldCheck className="size-3.5" aria-hidden="true" />
+                      ) : (
+                        <ShieldAlert className="size-3.5" aria-hidden="true" />
+                      )}
+                      {file.quarantined ? 'Release file' : 'Quarantine file'}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
 
               {shortLink ? (
                 <button

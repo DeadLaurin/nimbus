@@ -83,6 +83,9 @@ adminRouter.get('/overview', (_req, res) => {
     db.prepare("SELECT COUNT(*) AS count FROM reports WHERE status IN ('open', 'reviewing')").get()
       .count || 0,
   );
+  const quarantined = Number(
+    db.prepare('SELECT COUNT(*) AS count FROM files WHERE quarantined = 1').get().count || 0,
+  );
   const recentUsers = db
     .prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT 5')
     .all()
@@ -113,6 +116,7 @@ adminRouter.get('/overview', (_req, res) => {
       views: Number(fileTotals.views || 0),
     },
     reports: { open: openReports },
+    quarantine: { count: quarantined },
     recentUsers,
     recentFiles,
     version: config.version,
@@ -425,6 +429,122 @@ adminRouter.delete('/users/:id', async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+// ---- Quarantine ----------------------------------------------------------
+
+function quarantineRow(req, row) {
+  return {
+    ...serializeFile(req, row),
+    ownerName: row.owner_name || null,
+    quarantinedAt: row.quarantined_at || null,
+    quarantineReason: row.quarantine_reason || null,
+  };
+}
+
+adminRouter.get('/quarantine', (req, res) => {
+  const { page, limit } = parsePage({ ...req.query, limit: req.query.limit || 50 });
+  const q = String(req.query.q || '').trim();
+  const clauses = ['f.quarantined = 1'];
+  const values = [];
+  if (q) {
+    clauses.push('(f.name LIKE ? OR f.original_name LIKE ? OR u.username LIKE ?)');
+    const search = `%${q}%`;
+    values.push(search, search, search);
+  }
+  const where = clauses.join(' AND ');
+  const total = Number(
+    db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM files f JOIN users u ON u.id = f.user_id WHERE ${where}`,
+      )
+      .get(...values).count || 0,
+  );
+  const rows = db
+    .prepare(
+      `SELECT f.*, u.username AS owner_name FROM files f
+       JOIN users u ON u.id = f.user_id
+       WHERE ${where} ORDER BY f.quarantined_at DESC, f.created_at DESC LIMIT ? OFFSET ?`,
+    )
+    .all(...values, limit, (page - 1) * limit);
+  res.json({
+    files: rows.map((row) => quarantineRow(req, row)),
+    total,
+    page,
+    pages: Math.max(1, Math.ceil(total / limit)),
+    hasMore: page * limit < total,
+  });
+});
+
+adminRouter.post('/files/:id/quarantine', (req, res) => {
+  const file = db
+    .prepare(
+      `SELECT f.*, u.username AS owner_name FROM files f
+       JOIN users u ON u.id = f.user_id WHERE f.id = ?`,
+    )
+    .get(req.params.id);
+  if (!file) {
+    res.status(404).json({ error: 'file not found' });
+    return;
+  }
+  const reason = String(req.body?.reason || '').trim().slice(0, 500) || null;
+  const quarantinedAt = file.quarantined_at || nowIso();
+  db.prepare(
+    `UPDATE files SET quarantined = 1, quarantined_at = ?, quarantined_by = ?, quarantine_reason = ?
+     WHERE id = ?`,
+  ).run(quarantinedAt, req.user.id, reason, file.id);
+  const updated = db
+    .prepare(
+      `SELECT f.*, u.username AS owner_name FROM files f
+       JOIN users u ON u.id = f.user_id WHERE f.id = ?`,
+    )
+    .get(file.id);
+  recordAudit({
+    userId: req.user.id,
+    username: req.user.username,
+    action: 'file.quarantine',
+    targetType: 'file',
+    targetId: file.id,
+    ip: req.ip || req.socket?.remoteAddress || null,
+    userAgent: req.headers['user-agent'] || null,
+    meta: { reason },
+  });
+  adminLog.info('file quarantined', { actorId: req.user.id, fileId: file.id, reason });
+  res.json({ file: quarantineRow(req, updated), reason });
+});
+
+adminRouter.delete('/files/:id/quarantine', (req, res) => {
+  const file = db
+    .prepare(
+      `SELECT f.*, u.username AS owner_name FROM files f
+       JOIN users u ON u.id = f.user_id WHERE f.id = ?`,
+    )
+    .get(req.params.id);
+  if (!file) {
+    res.status(404).json({ error: 'file not found' });
+    return;
+  }
+  db.prepare(
+    `UPDATE files SET quarantined = 0, quarantined_at = NULL, quarantined_by = NULL,
+       quarantine_reason = NULL WHERE id = ?`,
+  ).run(file.id);
+  const updated = db
+    .prepare(
+      `SELECT f.*, u.username AS owner_name FROM files f
+       JOIN users u ON u.id = f.user_id WHERE f.id = ?`,
+    )
+    .get(file.id);
+  recordAudit({
+    userId: req.user.id,
+    username: req.user.username,
+    action: 'file.quarantine_released',
+    targetType: 'file',
+    targetId: file.id,
+    ip: req.ip || req.socket?.remoteAddress || null,
+    userAgent: req.headers['user-agent'] || null,
+  });
+  adminLog.info('file released from quarantine', { actorId: req.user.id, fileId: file.id });
+  res.json({ file: quarantineRow(req, updated) });
 });
 
 // ---- Reports -------------------------------------------------------------
