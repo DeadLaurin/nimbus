@@ -278,13 +278,32 @@ is stripped by default.
 | --- | --- | --- |
 | `GET` | `/api/folders` | List owned folders with counts and visibility |
 | `POST` | `/api/folders` | Create a private folder `{name,color}` |
-| `PATCH` | `/api/folders/:id` | Publish/unpublish with `{isPublic}` |
+| `PATCH` | `/api/folders/:id` | Update `{isPublic, publicUpload, uploadMaxFiles, uploadClosesAt, rotateUploadToken}` |
 | `DELETE` | `/api/folders/:id` | Delete folder; files move to Unfiled |
 | `GET` | `/f/:id` | Public folder gallery when published |
+| `GET` | `/api/public/folders/:token` | Public drop-link details and remaining limits |
+| `POST` | `/api/public/folders/:token/upload` | Upload one or more files (`file`) without an account |
+| `GET` | `/d/:token` | Browser UI for a public upload folder |
 
 Public folders expose only non-expired file metadata and preview links. They
 return `404` when private, `503` during lockdown, and respect the global
 `preview_pages` setting.
+
+### Public upload folders
+
+A folder is a drop folder only when `publicUpload` is enabled; the API then returns
+`uploadUrl` (`/d/<token>`) and `uploadOpen`. The link can be disabled at any time,
+rotated with `rotateUploadToken: true`, capped with `uploadMaxFiles` (0 =
+unlimited), and scheduled to close with `uploadClosesAt` (ISO date or `null`).
+Uploads count toward the folder owner's quota and file limit and appear in their
+library.
+
+Administrators control the feature with the site settings
+`folder_public_uploads` (boolean master switch),
+`folder_public_upload_max_bytes` (0 = the member's per-file limit),
+`folder_public_upload_max_files` (0 = unlimited per folder), and
+`folder_public_upload_max_days` (0 = unlimited link lifetime). Lockdown mode
+disables folder drops along with public uploads.
 
 ## Reports
 
@@ -390,9 +409,12 @@ public file/short-link delivery. `invites_enabled` toggles self-registration.
 | --- | --- | --- |
 | `GET` | `/api/folders` | List owned folders with counts and visibility |
 | `POST` | `/api/folders` | Create a private folder `{name,color}` |
-| `PATCH` | `/api/folders/:id` | Publish/unpublish with `{isPublic}` |
+| `PATCH` | `/api/folders/:id` | Update `{isPublic, publicUpload, uploadMaxFiles, uploadClosesAt, rotateUploadToken}` |
 | `DELETE` | `/api/folders/:id` | Delete folder; files move to Unfiled |
 | `GET` | `/f/:id` | Public folder gallery when published |
+| `GET` | `/api/public/folders/:token` | Public drop-link details and remaining limits |
+| `POST` | `/api/public/folders/:token/upload` | Upload one or more files (`file`) without an account |
+| `GET` | `/d/:token` | Browser UI for a public upload folder |
 
 Public folders expose only non-expired file metadata and preview links. They
 return `404` when private, `503` during lockdown, and respect the global
@@ -422,7 +444,9 @@ filter the admin library with `GET /api/files?quarantine=only` (or `hide`).
 ### Site settings
 
 `GET /api/admin/settings` and `PATCH /api/admin/settings` manage site name, site
-URL, max users, default account limits, public uploads and their limits, invites,
+URL, max users, default account limits, public uploads and their limits, public
+folder drop limits (`folder_public_uploads`, `folder_public_upload_max_bytes`,
+`folder_public_upload_max_files`, `folder_public_upload_max_days`), invites,
 preview pages, lockdown mode, `chunk_size_bytes` (1–64 MiB),
 `blocked_file_types` (extensions and MIME patterns), backups, and update toggles.
 Secrets are not returned.

@@ -106,7 +106,7 @@ export function AdminPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '1.1.0'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '1.2.0'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner
@@ -2282,6 +2282,10 @@ function SiteSettingsTab({
     publicUploadMb: '100',
     publicQuotaMb: '10240',
     publicFileLimit: '500',
+    folderPublicUploads: true,
+    folderUploadMb: '0',
+    folderUploadFiles: '0',
+    folderUploadDays: '0',
     invitesEnabled: true,
     previewPages: true,
     lockdown: false,
@@ -2315,6 +2319,10 @@ function SiteSettingsTab({
           publicUploadMb: String(Math.round(Number(s.public_max_upload_bytes || result.environment.maxUploadBytes || 0) / 1024 / 1024)),
           publicQuotaMb: String(Math.round(Number(s.public_quota_bytes || result.environment.storageQuotaBytes || 0) / 1024 / 1024)),
           publicFileLimit: s.public_file_limit || '500',
+          folderPublicUploads: s.folder_public_uploads !== '0',
+          folderUploadMb: String(Math.round(Number(s.folder_public_upload_max_bytes || 0) / 1024 / 1024)),
+          folderUploadFiles: s.folder_public_upload_max_files || '0',
+          folderUploadDays: s.folder_public_upload_max_days || '0',
           invitesEnabled: s.invites_enabled !== '0',
           previewPages: s.preview_pages !== '0',
           lockdown: s.lockdown === '1',
@@ -2352,6 +2360,10 @@ function SiteSettingsTab({
         public_max_upload_bytes: Math.round(Number(form.publicUploadMb) * 1024 * 1024),
         public_quota_bytes: Math.round(Number(form.publicQuotaMb) * 1024 * 1024),
         public_file_limit: Number(form.publicFileLimit) || 0,
+        folder_public_uploads: form.folderPublicUploads,
+        folder_public_upload_max_bytes: Math.round(Number(form.folderUploadMb) * 1024 * 1024),
+        folder_public_upload_max_files: Number(form.folderUploadFiles) || 0,
+        folder_public_upload_max_days: Number(form.folderUploadDays) || 0,
         invites_enabled: form.invitesEnabled,
         preview_pages: form.previewPages,
         lockdown: form.lockdown,
@@ -2447,6 +2459,34 @@ function SiteSettingsTab({
               <Input id="public-files" type="number" min={0} value={form.publicFileLimit} onChange={(event) => set('publicFileLimit', event.target.value)} />
             </Field>
           </div>
+          <div className="rounded-xl border border-border/40 bg-input/15 p-3">
+            <label className="flex items-start justify-between gap-3">
+              <span>
+                <span className="block text-xs font-medium">Allow public upload folders</span>
+                <span className="mt-0.5 block text-2xs leading-relaxed text-muted-foreground">
+                  Members can create capability links that let anyone drop files into one folder.
+                  Uploads count against the folder owner's quota.
+                </span>
+              </span>
+              <Switch
+                checked={form.folderPublicUploads}
+                onCheckedChange={(value) => set('folderPublicUploads', value)}
+                label="Public folder uploads"
+              />
+            </label>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Field label="Max file size (MB)" id="folder-upload-mb" hint="0 = member limit">
+                <Input id="folder-upload-mb" type="number" min={0} value={form.folderUploadMb} onChange={(event) => set('folderUploadMb', event.target.value)} />
+              </Field>
+              <Field label="Max files per folder" id="folder-upload-files" hint="0 = unlimited">
+                <Input id="folder-upload-files" type="number" min={0} value={form.folderUploadFiles} onChange={(event) => set('folderUploadFiles', event.target.value)} />
+              </Field>
+              <Field label="Max link lifetime (days)" id="folder-upload-days" hint="0 = unlimited">
+                <Input id="folder-upload-days" type="number" min={0} value={form.folderUploadDays} onChange={(event) => set('folderUploadDays', event.target.value)} />
+              </Field>
+            </div>
+          </div>
+
           <div className={cn('rounded-xl border p-3', form.lockdown ? 'border-destructive/40 bg-destructive/10' : 'border-warning/25 bg-warning/[0.06]')}>
             <label className="flex items-start justify-between gap-3">
               <span>
@@ -2462,7 +2502,10 @@ function SiteSettingsTab({
                 checked={form.lockdown}
                 onCheckedChange={(value) => {
                   set('lockdown', value);
-                  if (value) set('publicUploads', false);
+                  if (value) {
+                    set('publicUploads', false);
+                    set('folderPublicUploads', false);
+                  }
                 }}
                 label="Lockdown mode"
               />

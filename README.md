@@ -20,6 +20,9 @@ instance is served.
   (enabled by default), and original/random stored filenames.
 - Expiry, max views, password-protected links, folders, and short links.
 - Private-by-default folders with optional public Nimbus gallery links.
+- **Public upload folders**: share a `/d/<token>` drop link so anyone can upload
+  into one folder, with optional file caps, automatic closing times, and link
+  rotation. Administrators can disable the feature or cap size, count, and lifetime.
 - Administrator upload blacklist for extensions and MIME patterns.
 - ShareX / Zipline-compatible `POST /api/upload`, upload headers, `.sxcu`
   generation, and plain-text (`x-zipline-no-json`) responses.

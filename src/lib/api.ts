@@ -1,4 +1,4 @@
-import type { UploadOptions, UploadResult } from './types';
+import type { FileItem, UploadOptions, UploadResult } from './types';
 
 export class ApiError extends Error {
   status: number;
@@ -153,6 +153,38 @@ function ensureUpload(result: UploadResult) {
     throw new ApiError('The server accepted the upload but returned no file', 500, result);
   }
   return result;
+}
+
+export interface FolderDropUploadResult {
+  files: FileItem[];
+  urls: string[];
+  stopped?: string | null;
+  folder: {
+    name: string;
+    uploadedFiles: number;
+    maxFiles: number;
+    closesAt: string | null;
+    open: boolean;
+  };
+}
+
+export async function uploadFolderDropFile(
+  token: string,
+  file: File,
+  onProgress: (percent: number) => void,
+): Promise<FolderDropUploadResult> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  return sendXhr<FolderDropUploadResult>({
+    url: `/api/public/folders/${encodeURIComponent(token)}/upload`,
+    form,
+    headers: {
+      'x-zipline-original-name': 'true',
+      'x-zipline-format': 'name',
+      'x-nimbus-strip-metadata': 'true',
+    },
+    onProgress,
+  });
 }
 
 export async function uploadFile(

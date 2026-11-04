@@ -14,6 +14,7 @@ import type {
   UserPreferences,
 } from './lib/types';
 import { Footer, Header, type Route } from './components/Header';
+import { DropPage } from './components/DropPage';
 import { Login } from './components/Login';
 import { PasswordChangeGate } from './components/PasswordChangeGate';
 import { SetupWizard } from './components/SetupWizard';
@@ -58,6 +59,11 @@ function readRoute(): Route {
   return 'home';
 }
 
+function readDropToken() {
+  const match = window.location.pathname.match(/^\/d\/([^/]+)\/?$/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 function readRegisterCode() {
   const match = window.location.pathname.match(/^\/register\/([^/]+)\/?$/);
   return match ? decodeURIComponent(match[1]) : null;
@@ -80,6 +86,7 @@ function NimbusApp() {
   const [setupLoaded, setSetupLoaded] = useState(false);
   const [route, setRoute] = useState<Route>(readRoute);
   const [registerCode] = useState<string | null>(readRegisterCode);
+  const [dropToken] = useState<string | null>(readDropToken);
   const [showLogin, setShowLogin] = useState(false);
   const [uploadResult, setUploadResult] = useState<FileItem[]>([]);
   const [copiedAutomatically, setCopiedAutomatically] = useState(false);
@@ -413,10 +420,10 @@ function NimbusApp() {
     return result.link;
   }
 
-  async function updateFolderVisibility(folder: Folder, isPublic: boolean) {
-    const result = await api.patch<{ folder: Folder }>(`/api/folders/${folder.id}`, { isPublic });
+  async function updateFolder(folder: Folder, changes: Record<string, unknown>) {
+    const result = await api.patch<{ folder: Folder }>(`/api/folders/${folder.id}`, changes);
     setFolders((current) => current.map((item) => (item.id === folder.id ? result.folder : item)));
-    notify({ title: isPublic ? 'Folder is public' : 'Folder is private', description: folder.name });
+    return result.folder;
   }
 
   async function createFolder(name: string, color: string) {
@@ -489,6 +496,8 @@ function NimbusApp() {
     setView(next);
     localStorage.setItem('nimbus_view', next);
   }
+
+  if (dropToken) return <DropPage token={dropToken} />;
 
   if (!setupLoaded && checking) return <BootScreen />;
 
@@ -718,7 +727,7 @@ function NimbusApp() {
             onChangePassword={changePassword}
             onCreateFolder={createFolder}
             onDeleteFolder={(folderItem) => setConfirmTarget({ kind: 'folder', item: folderItem })}
-            onUpdateFolder={updateFolderVisibility}
+            onUpdateFolder={updateFolder}
             onUpdatePreferences={updatePreferences}
             onOpenAdmin={() => navigate('admin')}
             apiBaseUrl={bootstrap?.siteUrl || window.location.origin}
@@ -749,7 +758,7 @@ function NimbusApp() {
         ) : null}
       </div>
 
-      <Footer version={bootstrap?.version || '1.1.0'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
+      <Footer version={bootstrap?.version || '1.2.0'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
 
       <UploadDialog
         open={uploadOpen}

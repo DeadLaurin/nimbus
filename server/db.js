@@ -76,6 +76,11 @@ db.exec(`
     name TEXT NOT NULL,
     color TEXT NOT NULL DEFAULT 'amber',
     is_public INTEGER NOT NULL DEFAULT 0,
+    public_upload_enabled INTEGER NOT NULL DEFAULT 0,
+    public_upload_token TEXT,
+    public_upload_closes_at TEXT,
+    public_upload_max_files INTEGER NOT NULL DEFAULT 0,
+    public_upload_created_at TEXT,
     created_at TEXT NOT NULL
   );
 
@@ -105,6 +110,7 @@ db.exec(`
     quarantined_at TEXT,
     quarantined_by TEXT,
     quarantine_reason TEXT,
+    folder_drop INTEGER NOT NULL DEFAULT 0,
     folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL
   );
 
@@ -287,7 +293,17 @@ if (tableExists('short_links')) {
   ensureColumn('short_links', 'locked INTEGER NOT NULL DEFAULT 0');
   ensureColumn('short_links', 'updated_at TEXT');
 }
-if (tableExists('folders')) ensureColumn('folders', 'is_public INTEGER NOT NULL DEFAULT 0');
+if (tableExists('folders')) {
+  ensureColumn('folders', 'is_public INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('folders', 'public_upload_enabled INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('folders', 'public_upload_token TEXT');
+  ensureColumn('folders', 'public_upload_closes_at TEXT');
+  ensureColumn('folders', 'public_upload_max_files INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('folders', 'public_upload_created_at TEXT');
+  db.exec(
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_folders_public_upload_token ON folders(public_upload_token)',
+  );
+}
 if (tableExists('users')) {
   ensureColumn('users', 'avatar TEXT');
   ensureColumn('users', 'avatar_updated_at TEXT');
@@ -300,9 +316,11 @@ if (tableExists('files')) {
   ensureColumn('files', 'quarantined_at TEXT');
   ensureColumn('files', 'quarantined_by TEXT');
   ensureColumn('files', 'quarantine_reason TEXT');
+  ensureColumn('files', 'folder_drop INTEGER NOT NULL DEFAULT 0');
   db.exec(
     'CREATE INDEX IF NOT EXISTS idx_files_quarantined ON files(quarantined, quarantined_at DESC)',
   );
+  db.exec('CREATE INDEX IF NOT EXISTS idx_files_folder_drop ON files(folder_id, folder_drop)');
 }
 
 export function nowIso() {
@@ -336,6 +354,10 @@ const SETTINGS_DEFAULTS = {
   preview_pages: '1',
   chunk_size_bytes: String(config.chunkSize),
   blocked_file_types: '',
+  folder_public_uploads: '1',
+  folder_public_upload_max_bytes: '0',
+  folder_public_upload_max_files: '0',
+  folder_public_upload_max_days: '0',
 };
 
 export function getSetting(key, fallback = undefined) {

@@ -12,7 +12,14 @@ import {
   setupRequired,
 } from './db.js';
 import { requireAuth, requireSession, requireUploadAuth } from './auth.js';
-import { assertAllowedUploadType, deleteFileRecord } from './uploads.js';
+import {
+  assertAllowedUploadType,
+  deleteFileRecord,
+  folderDropMessage,
+  folderDropState,
+  folderUploadSettings,
+  uploadLimitsFor,
+} from './uploads.js';
 import { extensionOf, isTruthyHeader, parseDeletesAt, parseInteger, safeOriginalName, serializeFile, shortLinkUrl } from './utils.js';
 import { publicBaseUrl } from './site.js';
 import { hashPassword, randomId, randomToken, sha256, shortCode } from './security.js';
@@ -151,6 +158,12 @@ apiRouter.get('/config', requireAuth, (req, res) => {
     fileLimit: Number(req.user.file_limit || 0),
     chunkSize: Number(settings.chunk_size_bytes || config.chunkSize),
     publicUploads: settings.public_uploads === '1' && settings.lockdown !== '1',
+    folderPublicUploads: settings.folder_public_uploads !== '0' && settings.lockdown !== '1',
+    folderPublicUploadLimits: {
+      maxUploadBytes: Number(settings.folder_public_upload_max_bytes || 0),
+      maxFiles: Number(settings.folder_public_upload_max_files || 0),
+      maxDays: Number(settings.folder_public_upload_max_days || 0),
+    },
     lockdown: settings.lockdown === '1',
     setupRequired: setupRequired(),
     publicUrl: publicBaseUrl(req),
@@ -490,28 +503,72 @@ apiRouter.delete('/files/:id', requireAuth, async (req, res, next) => {
   }
 });
 
+function folderUsage(folderId) {
+  return db
+    .prepare(
+      `SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM files
+       WHERE folder_id = ? AND quarantined = 0 AND (expires_at IS NULL OR expires_at > ?)`,
+    )
+    .get(folderId, nowIso());
+}
+
+function folderDropCount(folderId) {
+  return Number(
+    db
+      .prepare('SELECT COUNT(*) AS count FROM files WHERE folder_id = ? AND folder_drop = 1')
+      .get(folderId).count || 0,
+  );
+}
+
+export function serializeFolder(req, row) {
+  const state = folderDropState(row);
+  const usage = row.file_count !== undefined ? null : folderUsage(row.id);
+  const files = row.file_count !== undefined ? Number(row.file_count || 0) : Number(usage.files || 0);
+  const bytes = row.bytes !== undefined ? Number(row.bytes || 0) : Number(usage.bytes || 0);
+  const dropFiles = row.drop_count !== undefined ? Number(row.drop_count || 0) : state.used;
+  const enabled = Boolean(row.public_upload_enabled) && Boolean(row.public_upload_token);
+  return {
+    id: row.id,
+    name: row.name,
+    color: row.color,
+    files,
+    bytes,
+    isPublic: Boolean(row.is_public),
+    publicUrl: row.is_public ? `${publicBaseUrl(req)}/f/${encodeURIComponent(row.id)}` : null,
+    publicUpload: enabled,
+    uploadUrl:
+      enabled && row.public_upload_token
+        ? `${publicBaseUrl(req)}/d/${encodeURIComponent(row.public_upload_token)}`
+        : null,
+    uploadClosesAt: row.public_upload_closes_at || null,
+    uploadMaxFiles: Number(row.public_upload_max_files || 0),
+    uploadFiles: dropFiles,
+    uploadOpen: enabled && state.open,
+    uploadClosedReason: enabled ? state.reason : 'off',
+    uploadMaxUploadBytes: state.maxUploadBytes,
+    createdAt: row.created_at,
+  };
+}
+
+function parseFolderDateTime(value) {
+  if (value == null || value === '') return null;
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) return 'invalid';
+  return date.toISOString();
+}
+
 apiRouter.get('/folders', requireAuth, (req, res) => {
   const rows = db
     .prepare(
-      `SELECT fo.*, COUNT(f.id) AS file_count, COALESCE(SUM(f.size), 0) AS bytes
+      `SELECT fo.*, COUNT(f.id) AS file_count, COALESCE(SUM(f.size), 0) AS bytes,
+         (SELECT COUNT(*) FROM files fd WHERE fd.folder_id = fo.id AND fd.folder_drop = 1) AS drop_count
        FROM folders fo
        LEFT JOIN files f ON f.folder_id = fo.id AND (f.expires_at IS NULL OR f.expires_at > ?) AND f.quarantined = 0
        WHERE fo.user_id = ?
        GROUP BY fo.id ORDER BY fo.created_at ASC`,
     )
     .all(nowIso(), req.user.id);
-  res.json({
-    folders: rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      color: row.color,
-      files: Number(row.file_count || 0),
-      bytes: Number(row.bytes || 0),
-      isPublic: Boolean(row.is_public),
-      publicUrl: row.is_public ? `${publicBaseUrl(req)}/f/${encodeURIComponent(row.id)}` : null,
-      createdAt: row.created_at,
-    })),
-  });
+  res.json({ folders: rows.map((row) => serializeFolder(req, row)) });
 });
 
 apiRouter.post('/folders', requireAuth, (req, res) => {
@@ -533,7 +590,8 @@ apiRouter.post('/folders', requireAuth, (req, res) => {
   db.prepare(
     'INSERT INTO folders (id, user_id, name, color, created_at) VALUES (?, ?, ?, ?, ?)',
   ).run(id, req.user.id, name, color, nowIso());
-  res.status(201).json({ folder: { id, name, color, files: 0, bytes: 0, isPublic: false, publicUrl: null, createdAt: nowIso() } });
+  const created = db.prepare('SELECT * FROM folders WHERE id = ?').get(id);
+  res.status(201).json({ folder: serializeFolder(req, created) });
 });
 
 apiRouter.patch('/folders/:id', requireAuth, (req, res) => {
@@ -542,29 +600,121 @@ apiRouter.patch('/folders/:id', requireAuth, (req, res) => {
     res.status(404).json({ error: 'folder not found' });
     return;
   }
-  if (!('isPublic' in (req.body || {}))) {
-    res.status(400).json({ error: 'isPublic is required' });
+  const body = req.body || {};
+  const keys = ['isPublic', 'publicUpload', 'uploadClosesAt', 'uploadMaxFiles', 'rotateUploadToken'];
+  if (!keys.some((key) => key in body)) {
+    res.status(400).json({ error: 'no folder settings supplied' });
     return;
   }
-  const isPublic = req.body.isPublic === true || req.body.isPublic === 1 || req.body.isPublic === 'true' ? 1 : 0;
-  db.prepare('UPDATE folders SET is_public = ? WHERE id = ?').run(isPublic, row.id);
-  const usage = db
+  const patch = {};
+  const settings = folderUploadSettings();
+
+  if ('isPublic' in body) {
+    patch.is_public =
+      body.isPublic === true || body.isPublic === 1 || body.isPublic === 'true' ? 1 : 0;
+  }
+
+  if ('uploadMaxFiles' in body) {
+    let max = parseInteger(body.uploadMaxFiles, 0);
+    if (max < 0) max = 0;
+    if (settings.maxFiles > 0 && (max === 0 || max > settings.maxFiles)) max = settings.maxFiles;
+    patch.public_upload_max_files = max;
+  }
+
+  if ('uploadClosesAt' in body) {
+    const parsed = parseFolderDateTime(body.uploadClosesAt);
+    if (parsed === 'invalid') {
+      res.status(400).json({ error: 'uploadClosesAt must be a valid date' });
+      return;
+    }
+    if (parsed && settings.maxDays > 0) {
+      const latest = Date.now() + settings.maxDays * 86_400_000;
+      if (new Date(parsed).getTime() > latest) {
+        res.status(400).json({
+          error: `upload links may stay open for at most ${settings.maxDays} day${settings.maxDays === 1 ? '' : 's'}`,
+        });
+        return;
+      }
+    }
+    patch.public_upload_closes_at = parsed;
+  }
+
+  if ('publicUpload' in body) {
+    const enabled =
+      body.publicUpload === true || body.publicUpload === 1 || body.publicUpload === 'true';
+    if (enabled) {
+      patch.public_upload_enabled = 1;
+      if (row.public_upload_token) {
+        patch.public_upload_token = row.public_upload_token;
+        patch.public_upload_created_at = row.public_upload_created_at || nowIso();
+      } else {
+        patch.public_upload_token = randomToken('drp');
+        patch.public_upload_created_at = nowIso();
+      }
+    } else {
+      patch.public_upload_enabled = 0;
+      patch.public_upload_token = null;
+      patch.public_upload_closes_at = null;
+      patch.public_upload_created_at = null;
+    }
+  }
+
+  if ('rotateUploadToken' in body && body.rotateUploadToken) {
+    if (!row.public_upload_enabled && !('publicUpload' in body)) {
+      res.status(400).json({ error: 'enable public uploads before rotating the link' });
+      return;
+    }
+    if (row.public_upload_enabled) {
+      patch.public_upload_token = randomToken('drp');
+      patch.public_upload_created_at = nowIso();
+    }
+  }
+
+  if (!Object.keys(patch).length) {
+    res.json({ folder: serializeFolder(req, row) });
+    return;
+  }
+  const columns = Object.keys(patch);
+  db.prepare(
+    `UPDATE folders SET ${columns.map((column) => `${column} = ?`).join(', ')} WHERE id = ?`,
+  ).run(...columns.map((column) => patch[column]), row.id);
+  const updated = db.prepare('SELECT * FROM folders WHERE id = ?').get(row.id);
+  apiLog.info('folder updated', { actorId: req.user.id, folderId: row.id, fields: columns });
+  res.json({ folder: serializeFolder(req, updated) });
+});
+
+apiRouter.get('/public/folders/:token', (req, res) => {
+  const row = db
     .prepare(
-      `SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM files
-       WHERE folder_id = ? AND (expires_at IS NULL OR expires_at > ?)`,
+      `SELECT fo.*, u.username AS owner_name, u.display_name AS owner_display
+       FROM folders fo JOIN users u ON u.id = fo.user_id
+       WHERE fo.public_upload_token = ?`,
     )
-    .get(row.id, nowIso());
-  apiLog.info('folder visibility changed', { actorId: req.user.id, folderId: row.id, isPublic });
+    .get(String(req.params.token || ''));
+  if (!row) {
+    res.status(404).json({ error: 'upload link not found' });
+    return;
+  }
+  const owner = db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id);
+  const state = folderDropState(row);
+  const ownerLimit = owner ? uploadLimitsFor(owner, false).maxUploadBytes : config.maxUploadBytes;
+  const maxUploadBytes =
+    state.maxUploadBytes > 0
+      ? Math.min(ownerLimit, state.maxUploadBytes)
+      : Math.min(ownerLimit, config.maxUploadBytes);
   res.json({
     folder: {
       id: row.id,
       name: row.name,
-      color: row.color,
-      files: Number(usage.files || 0),
-      bytes: Number(usage.bytes || 0),
-      isPublic: Boolean(isPublic),
-      publicUrl: isPublic ? `${publicBaseUrl(req)}/f/${encodeURIComponent(row.id)}` : null,
-      createdAt: row.created_at,
+      owner: row.owner_display || row.owner_name,
+      ownerUsername: row.owner_name,
+      open: state.open,
+      reason: state.reason,
+      message: state.open ? null : folderDropMessage(state.reason),
+      used: state.used,
+      maxFiles: state.maxFiles,
+      closesAt: state.closesAt,
+      maxUploadBytes,
     },
   });
 });

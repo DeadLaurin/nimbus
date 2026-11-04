@@ -3,6 +3,25 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-11-04
+
+### Added
+
+- **Public upload folders**: members can turn any folder into a drop folder with a
+  shareable capability link (`/d/<token>`). Anyone with the link can upload files
+  without an account; uploads are stored under the folder owner and count against
+  their quota. Each link can have a file limit and an automatic closing time, and
+  can be rotated or revoked at any moment.
+- Administrators can disable folder drops globally, cap the per-file size, cap the
+  number of files per folder, and cap how long an upload link may stay open. A
+  public folder gallery now shows an upload button while its drop link is open.
+
+### Security
+
+- Drop uploads go through the same blocked-type checks, metadata stripping,
+  quarantine rules, and owner quota limits as regular uploads. Folder tokens are
+  random, revocable, and never expose the folder owner's session.
+
 ## [1.1.0] - 2026-11-04
 
 ### Added

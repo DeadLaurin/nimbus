@@ -91,7 +91,7 @@ export function SettingsPage({
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onCreateFolder: (name: string, color: string) => Promise<void>;
   onDeleteFolder: (folder: Folder) => void;
-  onUpdateFolder: (folder: Folder, isPublic: boolean) => Promise<void>;
+  onUpdateFolder: (folder: Folder, changes: Record<string, unknown>) => Promise<Folder>;
   onUpdatePreferences: (preferences: Partial<UserPreferences>) => Promise<UserPreferences>;
   onOpenAdmin: () => void;
   apiBaseUrl: string;
@@ -142,6 +142,10 @@ export function SettingsPage({
   const [folderColor, setFolderColor] = useState('amber');
   const [folderBusy, setFolderBusy] = useState(false);
   const [folderError, setFolderError] = useState('');
+  const [dropFolder, setDropFolder] = useState<Folder | null>(null);
+  const [dropMaxFiles, setDropMaxFiles] = useState('0');
+  const [dropClosesAt, setDropClosesAt] = useState('');
+  const [dropBusy, setDropBusy] = useState(false);
 
   const [security, setSecurity] = useState<SecurityStatus | null>(null);
   const [securityBusy, setSecurityBusy] = useState(false);
@@ -297,6 +301,95 @@ export function SettingsPage({
       });
     } finally {
       setDeclutterBusy(false);
+    }
+  }
+
+  function localDateTimeInput(value: string | null) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  }
+
+  function openDropSettings(folder: Folder) {
+    setDropFolder(folder);
+    setDropMaxFiles(String(folder.uploadMaxFiles || 0));
+    setDropClosesAt(localDateTimeInput(folder.uploadClosesAt));
+  }
+
+  async function toggleFolderUpload(folder: Folder, enabled: boolean) {
+    try {
+      const updated = await onUpdateFolder(folder, { publicUpload: enabled });
+      notify({
+        title: enabled ? 'Upload link enabled' : 'Upload link disabled',
+        description: enabled ? updated.uploadUrl || folder.name : folder.name,
+      });
+      if (enabled) openDropSettings(updated);
+    } catch (caught) {
+      notify({
+        title: 'Could not update upload link',
+        description: caught instanceof ApiError ? caught.message : 'Try again',
+        tone: 'error',
+      });
+    }
+  }
+
+  async function saveDropSettings(event: FormEvent) {
+    event.preventDefault();
+    if (!dropFolder || dropBusy) return;
+    setDropBusy(true);
+    try {
+      const closesAt = dropClosesAt ? new Date(dropClosesAt).toISOString() : null;
+      const updated = await onUpdateFolder(dropFolder, {
+        uploadMaxFiles: Number(dropMaxFiles) || 0,
+        uploadClosesAt: closesAt,
+      });
+      setDropFolder(updated);
+      notify({ title: 'Upload link settings saved' });
+    } catch (caught) {
+      notify({
+        title: 'Could not save upload settings',
+        description: caught instanceof ApiError ? caught.message : 'Try again',
+        tone: 'error',
+      });
+    } finally {
+      setDropBusy(false);
+    }
+  }
+
+  async function rotateDropLink() {
+    if (!dropFolder || dropBusy) return;
+    setDropBusy(true);
+    try {
+      const updated = await onUpdateFolder(dropFolder, { rotateUploadToken: true });
+      setDropFolder(updated);
+      notify({ title: 'Upload link rotated', description: updated.uploadUrl || '' });
+    } catch (caught) {
+      notify({
+        title: 'Could not rotate upload link',
+        description: caught instanceof ApiError ? caught.message : 'Try again',
+        tone: 'error',
+      });
+    } finally {
+      setDropBusy(false);
+    }
+  }
+
+  async function disableDropLink() {
+    if (!dropFolder || dropBusy) return;
+    setDropBusy(true);
+    try {
+      await onUpdateFolder(dropFolder, { publicUpload: false });
+      setDropFolder(null);
+      notify({ title: 'Upload link disabled' });
+    } catch (caught) {
+      notify({
+        title: 'Could not disable upload link',
+        description: caught instanceof ApiError ? caught.message : 'Try again',
+        tone: 'error',
+      });
+    } finally {
+      setDropBusy(false);
     }
   }
 
@@ -976,45 +1069,116 @@ export function SettingsPage({
             </form>
             {folderError ? <p className="mt-2 text-2xs text-destructive">{folderError}</p> : null}
 
-            <div className="mt-3 grid gap-1.5 sm:grid-cols-2">
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {foldersLoading ? (
                 <div className="sm:col-span-2">
                   <SpinnerBlock label="Loading folders…" />
                 </div>
               ) : folders.length ? (
-                folders.map((folder) => (
-                  <div
-                    key={folder.id}
-                    className="flex items-center gap-2 rounded-lg border border-border/40 bg-input/15 px-2.5 py-2"
-                  >
-                    <span className={cn('size-2 shrink-0 rounded-full', folderColors[folder.color] || folderColors.amber)} />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-medium">{folder.name}</p>
-                      <p className="text-2xs text-muted-foreground">
-                        {folder.files} file{folder.files === 1 ? '' : 's'} · {formatBytes(folder.bytes)}
-                      </p>
-                    </div>
-                    <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                      <Switch
-                        checked={folder.isPublic}
-                        onCheckedChange={(value) => void onUpdateFolder(folder, value)}
-                        label={`Make ${folder.name} public`}
-                      />
-                      Public
-                    </label>
-                    {folder.publicUrl ? <CopyButton value={folder.publicUrl} label="Copy public folder link" /> : null}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="iconSm"
-                      className="hover:bg-destructive/10 hover:text-destructive"
-                      onClick={() => onDeleteFolder(folder)}
-                      aria-label={`Delete folder ${folder.name}`}
+                folders.map((folder) => {
+                  const status =
+                    folder.uploadClosedReason === 'disabled'
+                      ? 'Disabled by the administrator'
+                      : folder.uploadClosedReason === 'full'
+                        ? 'File limit reached'
+                        : folder.uploadClosedReason === 'expired'
+                          ? 'Upload window closed'
+                          : folder.uploadOpen
+                            ? 'Accepting uploads'
+                            : null;
+                  return (
+                    <div
+                      key={folder.id}
+                      className="rounded-xl border border-border/40 bg-input/15 p-2.5"
                     >
-                      <Trash2 className="size-3.5" aria-hidden="true" />
-                    </Button>
-                  </div>
-                ))
+                      <div className="flex items-center gap-2">
+                        <span className={cn('size-2 shrink-0 rounded-full', folderColors[folder.color] || folderColors.amber)} />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-medium">{folder.name}</p>
+                          <p className="text-2xs text-muted-foreground">
+                            {folder.files} file{folder.files === 1 ? '' : 's'} · {formatBytes(folder.bytes)}
+                          </p>
+                        </div>
+                        {folder.publicUpload ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="iconSm"
+                            onClick={() => openDropSettings(folder)}
+                            aria-label={`Upload link settings for ${folder.name}`}
+                          >
+                            <Settings2 className="size-3.5" aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="iconSm"
+                          className="hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => onDeleteFolder(folder)}
+                          aria-label={`Delete folder ${folder.name}`}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </Button>
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                        <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                          <Switch
+                            checked={folder.isPublic}
+                            onCheckedChange={(value) => {
+                              void onUpdateFolder(folder, { isPublic: value })
+                                .then(() =>
+                                  notify({
+                                    title: value ? 'Folder is public' : 'Folder is private',
+                                    description: folder.name,
+                                  }),
+                                )
+                                .catch((caught) =>
+                                  notify({
+                                    title: 'Could not update folder',
+                                    description: caught instanceof ApiError ? caught.message : 'Try again',
+                                    tone: 'error',
+                                  }),
+                                );
+                            }}
+                            label={`Make ${folder.name} gallery public`}
+                          />
+                          Gallery
+                        </label>
+                        <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                          <Switch
+                            checked={folder.publicUpload}
+                            onCheckedChange={(value) => void toggleFolderUpload(folder, value)}
+                            label={`Allow public uploads to ${folder.name}`}
+                          />
+                          Uploads
+                        </label>
+                        {folder.publicUrl ? (
+                          <CopyButton value={folder.publicUrl} label="Copy public folder link" />
+                        ) : null}
+                        {folder.uploadUrl ? (
+                          <CopyButton value={folder.uploadUrl} label="Copy upload link" />
+                        ) : null}
+                      </div>
+
+                      {folder.publicUpload ? (
+                        <p
+                          className={cn(
+                            'mt-1.5 text-2xs',
+                            folder.uploadOpen ? 'text-muted-foreground' : 'text-warning',
+                          )}
+                        >
+                          {status}
+                          {folder.uploadOpen
+                            ? ` · ${folder.uploadFiles}${folder.uploadMaxFiles > 0 ? `/${folder.uploadMaxFiles}` : ''} uploaded`
+                            : ''}
+                          {folder.uploadClosesAt ? ` · closes ${formatDate(folder.uploadClosesAt)}` : ''}
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                })
               ) : (
                 <div className="rounded-lg border border-dashed border-border/50 px-3 py-4 text-center sm:col-span-2">
                   <p className="text-xs text-muted-foreground">No folders yet.</p>
@@ -1024,6 +1188,105 @@ export function SettingsPage({
           </div>
         </section>
       ) : null}
+
+      <Modal
+        open={Boolean(dropFolder)}
+        onClose={() => {
+          if (!dropBusy) setDropFolder(null);
+        }}
+        title={dropFolder ? `Upload link · ${dropFolder.name}` : 'Upload link'}
+        description="Anyone with this link can upload files into this folder without an account."
+        className="max-w-md"
+      >
+        {dropFolder ? (
+          <form onSubmit={saveDropSettings} className="space-y-4">
+            {dropFolder.uploadUrl ? (
+              <div>
+                <Label hint="share this">Link</Label>
+                <div className="flex items-center gap-2 rounded-lg border border-border/40 bg-input/20 px-2.5 py-2">
+                  <code className="min-w-0 flex-1 truncate font-mono text-[10px]">
+                    {dropFolder.uploadUrl}
+                  </code>
+                  <CopyButton value={dropFolder.uploadUrl} label="Copy upload link" />
+                </div>
+              </div>
+            ) : null}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="drop-max-files" hint="0 = unlimited">
+                  Max files
+                </Label>
+                <Input
+                  id="drop-max-files"
+                  type="number"
+                  min={0}
+                  value={dropMaxFiles}
+                  onChange={(event) => setDropMaxFiles(event.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div>
+                <Label htmlFor="drop-closes" hint="optional">
+                  Closes at
+                </Label>
+                <Input
+                  id="drop-closes"
+                  type="datetime-local"
+                  value={dropClosesAt}
+                  onChange={(event) => setDropClosesAt(event.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-border/40 bg-input/15 px-3 py-2 text-2xs text-muted-foreground">
+              <p>
+                {dropFolder.uploadFiles} uploaded
+                {dropFolder.uploadMaxFiles > 0 ? ` of ${dropFolder.uploadMaxFiles}` : ''}
+                {dropFolder.uploadClosesAt ? ` · closes ${formatDate(dropFolder.uploadClosesAt)}` : ''}
+              </p>
+              <p className={cn('mt-0.5', dropFolder.uploadOpen ? 'text-success' : 'text-warning')}>
+                {dropFolder.uploadClosedReason === 'disabled'
+                  ? 'Public folder uploads are disabled by the administrator.'
+                  : dropFolder.uploadClosedReason === 'full'
+                    ? 'The file limit is reached.'
+                    : dropFolder.uploadClosedReason === 'expired'
+                      ? 'The upload window is closed.'
+                      : 'The link is active.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap justify-between gap-2">
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void rotateDropLink()}
+                  disabled={dropBusy}
+                >
+                  Rotate link
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  onClick={() => void disableDropLink()}
+                  disabled={dropBusy}
+                >
+                  Disable
+                </Button>
+              </div>
+              <Button type="submit" size="sm" disabled={dropBusy}>
+                {dropBusy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : null}
+                Save
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </Modal>
 
       <Modal
         open={Boolean(setup)}

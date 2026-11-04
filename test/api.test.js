@@ -613,6 +613,150 @@ test('folders can be published and unpublished', async () => {
   assert.equal(missing.status, 404);
 });
 
+test('public folder uploads respect folder and admin limits', async () => {
+  const settings = await json('/api/admin/settings', {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({
+      folder_public_uploads: true,
+      folder_public_upload_max_bytes: 1024 * 1024,
+      folder_public_upload_max_files: 5,
+      folder_public_upload_max_days: 30,
+    }),
+  });
+  assert.equal(settings.response.status, 200);
+
+  const relaxed = await json(`/api/admin/users/${aliceId}`, {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ quotaBytes: 10 * 1024 * 1024, maxUploadBytes: 1024 * 1024, fileLimit: 20 }),
+  });
+  assert.equal(relaxed.response.status, 200);
+
+  const created = await json('/api/folders', {
+    method: 'POST',
+    headers: auth(aliceCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ name: 'Drop folder', color: 'green' }),
+  });
+  assert.equal(created.response.status, 201);
+  const folderId = created.body.folder.id;
+
+  const closesAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const enabled = await json(`/api/folders/${folderId}`, {
+    method: 'PATCH',
+    headers: auth(aliceCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ publicUpload: true, uploadMaxFiles: 2, uploadClosesAt: closesAt }),
+  });
+  assert.equal(enabled.response.status, 200);
+  assert.equal(enabled.body.folder.publicUpload, true);
+  assert.equal(enabled.body.folder.uploadOpen, true);
+  assert.equal(enabled.body.folder.uploadMaxFiles, 2);
+  assert.match(enabled.body.folder.uploadUrl, /\/d\//);
+  const token = enabled.body.folder.uploadUrl.split('/d/')[1];
+
+  const status = await json(`/api/public/folders/${token}`);
+  assert.equal(status.response.status, 200);
+  assert.equal(status.body.folder.open, true);
+  assert.equal(status.body.folder.maxFiles, 2);
+
+  async function drop(name, bytes = png, type = 'image/png') {
+    const form = new FormData();
+    form.append('file', new Blob([bytes], { type }), name);
+    return json(`/api/public/folders/${token}/upload`, { method: 'POST', body: form });
+  }
+
+  const first = await drop('drop-one.png');
+  assert.equal(first.response.status, 200);
+  assert.equal(first.body.folder.uploadedFiles, 1);
+  assert.equal(first.body.files[0].folderId, folderId);
+  assert.equal(first.body.files[0].ownerName, 'alice');
+  const second = await drop('drop-two.png');
+  assert.equal(second.response.status, 200);
+  assert.equal(second.body.folder.uploadedFiles, 2);
+
+  const full = await drop('drop-three.png');
+  assert.equal(full.response.status, 403);
+  assert.equal(full.body.reason, 'full');
+
+  const past = await json(`/api/folders/${folderId}`, {
+    method: 'PATCH',
+    headers: auth(aliceCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ uploadMaxFiles: 0, uploadClosesAt: new Date(Date.now() - 1000).toISOString() }),
+  });
+  assert.equal(past.response.status, 200);
+  assert.equal(past.body.folder.uploadOpen, false);
+  assert.equal((await drop('drop-closed.png')).response.status, 403);
+
+  const tooLong = await json(`/api/folders/${folderId}`, {
+    method: 'PATCH',
+    headers: auth(aliceCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ uploadClosesAt: new Date(Date.now() + 60 * 86_400_000).toISOString() }),
+  });
+  assert.equal(tooLong.response.status, 400);
+
+  const rotated = await json(`/api/folders/${folderId}`, {
+    method: 'PATCH',
+    headers: auth(aliceCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({
+      uploadClosesAt: new Date(Date.now() + 86_400_000).toISOString(),
+      rotateUploadToken: true,
+    }),
+  });
+  assert.equal(rotated.response.status, 200);
+  assert.notEqual(rotated.body.folder.uploadUrl, enabled.body.folder.uploadUrl);
+  assert.equal((await api(`/api/public/folders/${token}`)).status, 404);
+
+  const disabled = await json(`/api/folders/${folderId}`, {
+    method: 'PATCH',
+    headers: auth(aliceCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ publicUpload: false }),
+  });
+  assert.equal(disabled.response.status, 200);
+  assert.equal(disabled.body.folder.publicUpload, false);
+  assert.equal(disabled.body.folder.uploadUrl, null);
+
+  await json(`/api/folders/${folderId}`, {
+    method: 'PATCH',
+    headers: auth(aliceCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ publicUpload: true }),
+  });
+  const folderRow = await json('/api/folders', { headers: { cookie: aliceCookie } });
+  const current = folderRow.body.folders.find((folder) => folder.id === folderId);
+  const currentToken = current.uploadUrl.split('/d/')[1];
+
+  const globalOff = await json('/api/admin/settings', {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ folder_public_uploads: false }),
+  });
+  assert.equal(globalOff.response.status, 200);
+  const closedStatus = await json(`/api/public/folders/${currentToken}`);
+  assert.equal(closedStatus.body.folder.open, false);
+  assert.equal(closedStatus.body.folder.reason, 'disabled');
+  const closedForm = new FormData();
+  closedForm.append('file', new Blob([png], { type: 'image/png' }), 'closed.png');
+  const closedUpload = await json(`/api/public/folders/${currentToken}/upload`, {
+    method: 'POST',
+    body: closedForm,
+  });
+  assert.equal(closedUpload.response.status, 403);
+  assert.equal(closedUpload.body.reason, 'disabled');
+
+  await json('/api/admin/settings', {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({
+      folder_public_uploads: true,
+      folder_public_upload_max_bytes: 0,
+      folder_public_upload_max_files: 0,
+      folder_public_upload_max_days: 0,
+    }),
+  });
+
+  const aliceList = await json('/api/files', { headers: { cookie: aliceCookie } });
+  assert.ok(aliceList.body.files.some((file) => file.folderId === folderId));
+});
+
 test('blocked upload types are rejected until cleared', async () => {
   const blocked = await json('/api/admin/settings', {
     method: 'PATCH',

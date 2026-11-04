@@ -748,6 +748,10 @@ adminRouter.patch('/settings', (req, res) => {
     assignNumber('public_quota_bytes', 0);
     assignNumber('public_max_upload_bytes', 0);
     assignNumber('public_file_limit', 0);
+    assignBool('folder_public_uploads');
+    assignNumber('folder_public_upload_max_bytes', 0);
+    assignNumber('folder_public_upload_max_files', 0);
+    assignNumber('folder_public_upload_max_days', 0);
     assignString('blocked_file_types', 1000);
     assignString('caddy_mode', 20);
     assignString('caddy_domain', 253);
@@ -766,6 +770,7 @@ adminRouter.patch('/settings', (req, res) => {
     }
     if (changes.lockdown === '1') {
       changes.public_uploads = '0';
+      changes.folder_public_uploads = '0';
     }
     if (changes.caddy_mode && !['none', 'external', 'managed'].includes(changes.caddy_mode)) {
       throw new Error('caddy_mode must be none, external, or managed');

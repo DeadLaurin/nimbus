@@ -69,7 +69,7 @@ app.use((req, res, next) => {
   const requestPath = req.path.toLowerCase();
   if (req.user?.must_change_password && requestPath.startsWith('/api/')) {
     const allowed = ['/api/auth/password', '/api/auth/me', '/api/auth/logout', '/api/bootstrap'];
-    if (!allowed.includes(requestPath)) {
+    if (!allowed.includes(requestPath) && !requestPath.startsWith('/api/public/')) {
       res.status(428).json({ error: 'you must change your password before continuing' });
       return;
     }

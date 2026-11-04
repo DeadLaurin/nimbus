@@ -174,6 +174,14 @@ export interface Folder {
   bytes: number;
   isPublic: boolean;
   publicUrl: string | null;
+  publicUpload: boolean;
+  uploadUrl: string | null;
+  uploadClosesAt: string | null;
+  uploadMaxFiles: number;
+  uploadFiles: number;
+  uploadOpen: boolean;
+  uploadClosedReason: string | null;
+  uploadMaxUploadBytes: number;
   createdAt: string;
 }
 

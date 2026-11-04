@@ -103,6 +103,75 @@ function assertCanUpload(user, incomingBytes, publicUpload = false, excludeParti
   return limits;
 }
 
+export function folderUploadSettings() {
+  return {
+    enabled: getSetting('folder_public_uploads', '1') === '1',
+    maxBytes: Number(getSetting('folder_public_upload_max_bytes', '0') || 0),
+    maxFiles: Number(getSetting('folder_public_upload_max_files', '0') || 0),
+    maxDays: Number(getSetting('folder_public_upload_max_days', '0') || 0),
+  };
+}
+
+function effectiveFolderUploadMaxFiles(folder, adminMax = 0) {
+  const own = Number(folder.public_upload_max_files || 0);
+  if (own > 0 && adminMax > 0) return Math.min(own, adminMax);
+  return own || adminMax;
+}
+
+export function folderDropState(folder) {
+  const settings = folderUploadSettings();
+  const used = Number(
+    db
+      .prepare('SELECT COUNT(*) AS count FROM files WHERE folder_id = ? AND folder_drop = 1')
+      .get(folder.id).count || 0,
+  );
+  const maxFiles = effectiveFolderUploadMaxFiles(folder, settings.maxFiles);
+  const configuredClose = folder.public_upload_closes_at
+    ? new Date(folder.public_upload_closes_at).getTime()
+    : null;
+  const created = folder.public_upload_created_at
+    ? new Date(folder.public_upload_created_at).getTime()
+    : null;
+  const lifetimeClose =
+    settings.maxDays > 0 && created && Number.isFinite(created)
+      ? created + settings.maxDays * 86_400_000
+      : null;
+  const closeMs =
+    configuredClose && lifetimeClose
+      ? Math.min(configuredClose, lifetimeClose)
+      : configuredClose || lifetimeClose;
+  const closesAt = closeMs ? new Date(closeMs).toISOString() : null;
+  let reason = null;
+  if (!settings.enabled) reason = 'disabled';
+  else if (!folder.public_upload_enabled) reason = 'off';
+  else if (closeMs && closeMs <= Date.now()) reason = 'expired';
+  else if (maxFiles > 0 && used >= maxFiles) reason = 'full';
+  return {
+    open: !reason,
+    reason,
+    used,
+    maxFiles,
+    closesAt,
+    maxUploadBytes: settings.maxBytes,
+    maxDays: settings.maxDays,
+  };
+}
+
+export function folderDropMessage(reason) {
+  switch (reason) {
+    case 'disabled':
+      return 'Public folder uploads are disabled by the administrator.';
+    case 'off':
+      return 'This folder is not accepting uploads.';
+    case 'expired':
+      return 'This upload link has expired.';
+    case 'full':
+      return 'This upload link has reached its file limit.';
+    default:
+      return 'This folder is not accepting uploads.';
+  }
+}
+
 function withMulter(handler) {
   return (req, res, next) => {
     handler(req, res, (error) => {
@@ -381,6 +450,7 @@ export async function finalizeUpload({
     upload_ip: options.uploadIp || null,
     upload_user_agent: options.uploadUserAgent || null,
     uploaded_public: options.publicUpload ? 1 : 0,
+    folder_drop: options.folderDrop ? 1 : 0,
   };
 
   try {
@@ -388,8 +458,9 @@ export async function finalizeUpload({
       `INSERT INTO files (
         id, user_id, name, original_name, ext, mime, size, width, height, path,
         thumbnail, created_at, expires_at, max_views, views, password_hash,
-        protected, removed_gps, folder_id, upload_ip, upload_user_agent, uploaded_public
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        protected, removed_gps, folder_id, upload_ip, upload_user_agent, uploaded_public,
+        folder_drop
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       row.id,
       row.user_id,
@@ -413,6 +484,7 @@ export async function finalizeUpload({
       row.upload_ip,
       row.upload_user_agent,
       row.uploaded_public,
+      row.folder_drop,
     );
   } catch (error) {
     await fsp.rm(destination, { force: true });
@@ -505,6 +577,132 @@ uploadRouter.post('/upload', requireUploadAuth, receiveFiles, async (req, res, n
     next(error);
   } finally {
     for (const item of req.files || []) {
+      await fsp.rm(item.path, { force: true }).catch(() => {});
+    }
+  }
+});
+
+uploadRouter.post('/public/folders/:token/upload', receiveFiles, async (req, res, next) => {
+  const incoming = req.files || [];
+  try {
+    const folder = db
+      .prepare('SELECT * FROM folders WHERE public_upload_token = ?')
+      .get(String(req.params.token || ''));
+    if (!folder) {
+      res.status(404).json({ error: 'upload link not found' });
+      return;
+    }
+    let state = folderDropState(folder);
+    if (!state.open) {
+      res.status(403).json({ error: folderDropMessage(state.reason), reason: state.reason });
+      return;
+    }
+    const owner = db.prepare('SELECT * FROM users WHERE id = ?').get(folder.user_id);
+    if (!owner || owner.status !== 'active') {
+      res.status(423).json({ error: 'the folder owner account is not active' });
+      return;
+    }
+    if (!incoming.length) {
+      res.status(400).json({ error: 'no files' });
+      return;
+    }
+
+    const options = {
+      deletesAt: null,
+      format: 'name',
+      filename: null,
+      originalName: true,
+      extensionless: false,
+      extension: '',
+      maxViews: 0,
+      passwordHash: null,
+      folderId: folder.id,
+      domain: null,
+      noJson: false,
+      stripMetadata: true,
+      publicUpload: false,
+      folderDrop: true,
+      uploadIp: String(req.ip || req.socket?.remoteAddress || ''),
+      uploadUserAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+    };
+
+    const files = [];
+    let stoppedReason = null;
+    for (let index = 0; index < incoming.length; index += 1) {
+      const item = incoming[index];
+      state = folderDropState(folder);
+      if (!state.open) {
+        stoppedReason = state.reason;
+        break;
+      }
+      if (!item.size) {
+        const error = new Error(`file[${index}]: empty file`);
+        error.status = 400;
+        throw error;
+      }
+      const ownerLimits = uploadLimitsFor(owner, false);
+      const cap =
+        state.maxUploadBytes > 0
+          ? Math.min(ownerLimits.maxUploadBytes, state.maxUploadBytes)
+          : ownerLimits.maxUploadBytes;
+      if (item.size > cap) {
+        const error = new Error(`file size too big for this folder (${cap} bytes)`);
+        error.status = 413;
+        throw error;
+      }
+      const originalName = safeOriginalName(item.originalname || `upload-${index + 1}`);
+      const mime = inferMime(originalName, item.mimetype);
+      try {
+        const uploaded = await finalizeUpload({
+          req,
+          filePath: item.path,
+          originalName,
+          mime,
+          size: item.size,
+          userId: owner.id,
+          options,
+        });
+        files.push(uploaded);
+        recordAudit({
+          userId: req.user?.id || null,
+          username: req.user?.username || null,
+          action: 'folder.drop_upload',
+          targetType: 'folder',
+          targetId: folder.id,
+          ip: req.ip || req.socket?.remoteAddress || null,
+          userAgent: req.headers['user-agent'] || null,
+          meta: { fileId: uploaded.id, name: uploaded.name, bytes: item.size, ownerId: owner.id },
+        });
+      } catch (error) {
+        await fsp.rm(item.path, { force: true });
+        throw error;
+      }
+    }
+
+    if (!files.length) {
+      res
+        .status(403)
+        .json({ error: folderDropMessage(stoppedReason || 'off'), reason: stoppedReason || 'off' });
+      return;
+    }
+
+    const nextState = folderDropState(folder);
+    res.status(200).json({
+      files,
+      urls: files.map((file) => file.url),
+      stopped: stoppedReason ? folderDropMessage(stoppedReason) : null,
+      folder: {
+        name: folder.name,
+        uploadedFiles: nextState.used,
+        maxFiles: nextState.maxFiles,
+        closesAt: nextState.closesAt,
+        open: nextState.open,
+      },
+    });
+  } catch (error) {
+    next(error);
+  } finally {
+    for (const item of incoming) {
       await fsp.rm(item.path, { force: true }).catch(() => {});
     }
   }
@@ -996,6 +1194,11 @@ fileRouter.get('/f/:id', (req, res) => {
     .all(folder.id, nowIso());
   const siteName = escapeHtml(getSetting('site_name', 'Nimbus'));
   const previewEnabled = getSetting('preview_pages', '1') !== '0';
+  const drop = folderDropState(folder);
+  const dropLink =
+    drop.open && folder.public_upload_token
+      ? `<a class="drop-link" href="/d/${encodeURIComponent(folder.public_upload_token)}">Upload files</a>`
+      : '';
   const cards = files
     .map((file) => {
       const name = escapeHtml(file.original_name || file.name);
@@ -1025,13 +1228,13 @@ ${previewFontCss()}
 *{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(800px 520px at 78% -10%,color-mix(in oklch,var(--primary) 9%,transparent),transparent 65%),var(--bg);color:var(--fg);font-family:"Geist",ui-sans-serif,system-ui,-apple-system,sans-serif}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;border-bottom:1px solid color-mix(in oklch,var(--line) 65%,transparent);background:color-mix(in oklch,var(--bg) 86%,transparent);backdrop-filter:blur(18px);position:sticky;top:0;z-index:2}
 .brand{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:-.025em}.brand svg{width:30px;height:30px;border-radius:8px}.brand-name{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.brand-sub{display:block;margin-top:1px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
-main{width:min(1080px,100%);margin:0 auto;padding:26px 16px 60px}header.page{display:flex;justify-content:space-between;gap:18px;align-items:flex-end;margin-bottom:18px;flex-wrap:wrap}h1{margin:0;font-size:clamp(30px,5vw,52px);letter-spacing:-.055em;line-height:1}.page p{margin:8px 0 0;color:var(--muted);font-size:13px}.count{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:6px 10px;color:var(--muted);font-size:11px}
+main{width:min(1080px,100%);margin:0 auto;padding:26px 16px 60px}header.page{display:flex;justify-content:space-between;gap:18px;align-items:flex-end;margin-bottom:18px;flex-wrap:wrap}h1{margin:0;font-size:clamp(30px,5vw,52px);letter-spacing:-.055em;line-height:1}.page p{margin:8px 0 0;color:var(--muted);font-size:13px}.count{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:6px 10px;color:var(--muted);font-size:11px}.head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.drop-link{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--primary);border-radius:999px;padding:7px 12px;background:var(--primary);color:var(--primary-fg);font-size:11px;font-weight:700;text-decoration:none}
 .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}.file{display:block;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:14px;background:color-mix(in oklch,var(--card) 78%,transparent);overflow:hidden;text-decoration:none;color:var(--fg);transition:border-color .15s,transform .15s}.file:hover{border-color:color-mix(in oklch,var(--primary) 45%,var(--line));transform:translateY(-2px)}.thumb{position:relative;display:grid;place-items:center;aspect-ratio:4/3;background:#0b0b0e;overflow:hidden}.thumb img{width:100%;height:100%;object-fit:cover}.placeholder{display:grid;place-items:center;width:100%;height:100%;color:var(--primary);font-weight:800;letter-spacing:.08em}.placeholder span{border:1px solid var(--line);border-radius:10px;padding:14px 12px;background:var(--card)}.lock{position:absolute;right:7px;top:7px;border-radius:999px;background:rgba(16,16,20,.82);border:1px solid var(--line);padding:3px 7px;font-size:9px;color:var(--primary)}.meta{padding:10px 11px;display:flex;flex-direction:column;gap:3px;min-width:0}.meta strong{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.meta span{font-size:10px;color:var(--muted)}
 .empty{border:1px dashed var(--line);border-radius:16px;padding:52px 20px;text-align:center;color:var(--muted);font-size:13px}
 @media(max-width:600px){main{padding:18px 10px 40px}.grid{grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:9px}.brand-sub{display:none}}
 </style></head>
 <body><header class="bar"><div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#e9a24b"/><g transform="translate(14 14) scale(1.5)" fill="none" stroke="#1b140b" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/></g></svg><div><span class="brand-name">${siteName}</span><span class="brand-sub">Public folder</span></div></div></header>
-<main><header class="page"><div><h1>${escapeHtml(folder.name)}</h1><p>Shared by @${escapeHtml(folder.owner_name)} · ${files.length} file${files.length === 1 ? '' : 's'} · ${escapeHtml(formatBytes(totalBytes))}</p></div><span class="count">Public folder</span></header>
+<main><header class="page"><div><h1>${escapeHtml(folder.name)}</h1><p>Shared by @${escapeHtml(folder.owner_name)} · ${files.length} file${files.length === 1 ? '' : 's'} · ${escapeHtml(formatBytes(totalBytes))}</p></div><div class="head-actions"><span class="count">Public folder</span>${dropLink}</div></header>
 ${files.length ? `<div class="grid">${cards}</div>` : '<div class="empty">This folder is empty.</div>'}
 </main></body></html>`);
 });
