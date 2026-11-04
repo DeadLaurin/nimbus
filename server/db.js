@@ -234,7 +234,6 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_files_user ON files(user_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_files_expires ON files(expires_at);
   CREATE INDEX IF NOT EXISTS idx_files_folder ON files(folder_id);
-  CREATE INDEX IF NOT EXISTS idx_files_quarantined ON files(quarantined, quarantined_at DESC);
   CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
   CREATE INDEX IF NOT EXISTS idx_short_links_created ON short_links(created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at DESC);
