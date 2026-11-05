@@ -23,6 +23,7 @@ small, independently reviewable subversions on `main`.
 | 1.3.0 | Admin IP bans with CIDR ranges, expiry, revocation, and request blocking | `feat: add IP banning to the admin console` |
 | 1.4.0 | System-wide IP bans and crawler/AI opt-out files | `feat: make IP bans system-wide and add crawler policy` |
 | 1.4.1 | Quick-ban action directly from audit-trail rows | `feat: add audit quick ban` |
+| 1.4.2 | Automated GitHub releases and GHCR Docker images from Actions | `ci: publish releases and Docker images` |
 
 ## 1.0 preparation
 

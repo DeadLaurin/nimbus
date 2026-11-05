@@ -3,6 +3,15 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.2] - 2026-11-04
+
+### Changed
+
+- GitHub Actions now create a GitHub release automatically whenever the
+  `package.json` version changes on `main`, and every release publishes Docker
+  images to GHCR (`:latest`, version, and major.minor tags). Pushes to `main`
+  also publish `:main`, `:edge`, and commit-tagged images for continuous builds.
+
 ## [1.4.1] - 2026-11-04
 
 ### Added

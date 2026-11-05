@@ -365,15 +365,24 @@ SQLite and managed from the admin console.
 
 ## Docker
 
+Published multi-arch images are built by GitHub Actions:
+
+```bash
+docker pull ghcr.io/deadlaurin/nimbus:latest
+```
+
+Tags include `latest`, the full version (`1.4.2`), major.minor (`1.4`),
+`main`/`edge` for the current main branch, and commit-tagged images.
+
 ```bash
 docker build -t nimbus .
 docker run -d --name nimbus \
   -p 3000:3000 \
   -v nimbus-data:/app/data \
-  nimbus
+  ghcr.io/deadlaurin/nimbus:latest
 ```
 
-Or:
+Or build locally:
 
 ```bash
 docker compose up -d --build
