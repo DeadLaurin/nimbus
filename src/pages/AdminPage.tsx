@@ -107,7 +107,7 @@ export function AdminPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '1.3.0'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '1.4.0'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner
@@ -1442,9 +1442,8 @@ function IpBansTab({ onChanged }: { onChanged: () => void }) {
           <div>
             <h2 className="text-sm font-semibold">Ban an IP address</h2>
             <p className="mt-0.5 text-2xs leading-relaxed text-muted-foreground">
-              Blocks matching IPv4, IPv6, or CIDR ranges from every non-admin request. Signed-in
-              administrators keep access so a mistake cannot lock you out, and loopback addresses
-              cannot be banned.
+              Blocks matching IPv4, IPv6, or CIDR ranges on every request, including administrator
+              sessions. Your current address cannot be banned, and loopback addresses are rejected.
             </p>
           </div>
         </div>

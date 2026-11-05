@@ -3,6 +3,22 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-11-04
+
+### Changed
+
+- IP bans are now **system-wide**: they apply to every request, including
+  administrator sessions, not just non-admin traffic. The address submitting a
+  ban and loopback addresses are rejected so the owner cannot accidentally lock
+  themselves out from the current request.
+
+### Added
+
+- `robots.txt`, `ai.txt`, and `agents.txt` now disallow crawling, scraping, and AI
+  training. Every response also carries `X-Robots-Tag: noindex, nofollow,
+  noarchive, nosnippet`, and the app plus server-rendered pages include
+  `noindex` metadata.
+
 ## [1.3.0] - 2026-11-04
 
 ### Added

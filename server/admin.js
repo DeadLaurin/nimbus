@@ -23,7 +23,9 @@ import { serializeFile } from './utils.js';
 import {
   activeIpBans,
   invalidateIpBanCache,
+  ipMatchesTarget,
   isLoopbackIp,
+  normalizeIp,
   parseBanTarget,
 } from './ipbans.js';
 
@@ -598,6 +600,11 @@ adminRouter.post('/ip-bans', (req, res) => {
   }
   if (isLoopbackIp(target.ip)) {
     res.status(400).json({ error: 'loopback addresses cannot be banned' });
+    return;
+  }
+  const requestIp = normalizeIp(req.ip || req.socket?.remoteAddress || '');
+  if (requestIp && ipMatchesTarget(requestIp, target.target)) {
+    res.status(400).json({ error: 'you cannot ban the IP address you are currently using' });
     return;
   }
   const reason = String(req.body?.reason || '').trim().slice(0, 300) || null;

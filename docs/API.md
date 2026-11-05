@@ -439,10 +439,9 @@ All `/api/admin/ip-bans` routes require an administrator browser session.
 | `DELETE` | `/api/admin/ip-bans/:id` | Revoke a ban |
 
 `target` accepts IPv4, IPv6, or CIDR notation (for example `203.0.113.9` or
-`198.51.100.0/24`). `expiresInHours: 0` means permanent. Loopback addresses are
-rejected. Bans apply to all non-admin requests, including API and public file
-links; authenticated administrators bypass the list so the owner cannot be locked
-out.
+`198.51.100.0/24`). `expiresInHours: 0` means permanent. Loopback addresses and
+the address that submits the ban are rejected. Bans apply to every request,
+including administrator sessions, API routes, and public file links.
 
 ## Quarantine
 

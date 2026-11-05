@@ -976,6 +976,7 @@ function passwordGate(name, message = '') {
   const title = escapeHtml(name);
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
 <title>Protected file · Nimbus</title>
 <style>
 ${previewFontCss()}
@@ -1229,7 +1230,7 @@ fileRouter.get('/f/:id', (req, res) => {
   res.type('html').send(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(folder.name)} · ${siteName}</title>
-<meta name="robots" content="noindex,nofollow">
+<meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="theme-color" content="#101014">
 <style>
 ${previewFontCss()}
@@ -1307,6 +1308,7 @@ fileRouter.get('/p/:name', (req, res) => {
   res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; media-src 'self'; frame-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'");
   res.type('html').send(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
 <title>${name} · ${siteName}</title>
 <meta property="og:title" content="${name}">
 <meta property="og:type" content="${kind === 'image' ? 'image' : 'website'}">

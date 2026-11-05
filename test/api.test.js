@@ -1253,6 +1253,16 @@ test('admins can ban and revoke IP addresses', async () => {
   });
   assert.equal(loopback.response.status, 400);
 
+  const selfBan = await json('/api/admin/ip-bans', {
+    method: 'POST',
+    headers: auth(adminCookie, {
+      'content-type': 'application/json',
+      'x-forwarded-for': '203.0.113.200',
+    }),
+    body: JSON.stringify({ target: '203.0.113.200', reason: 'self' }),
+  });
+  assert.equal(selfBan.response.status, 400);
+
   const created = await json('/api/admin/ip-bans', {
     method: 'POST',
     headers: auth(adminCookie, { 'content-type': 'application/json' }),
@@ -1282,10 +1292,10 @@ test('admins can ban and revoke IP addresses', async () => {
   assert.equal(blockedPage.status, 403);
   const normal = await api('/api/health');
   assert.equal(normal.status, 200);
-  const adminBypass = await api('/api/auth/me', {
+  const adminBlocked = await api('/api/auth/me', {
     headers: { cookie: adminCookie, 'x-forwarded-for': '203.0.113.9' },
   });
-  assert.equal(adminBypass.status, 200);
+  assert.equal(adminBlocked.status, 403);
 
   const revokeOne = await json(`/api/admin/ip-bans/${created.body.ban.id}`, {
     method: 'DELETE',
@@ -1303,4 +1313,17 @@ test('admins can ban and revoke IP addresses', async () => {
   const after = await json('/api/admin/ip-bans', { headers: { cookie: adminCookie } });
   assert.equal(after.body.bans.some((ban) => ban.target === '203.0.113.9'), false);
   assert.equal(after.body.bans.some((ban) => ban.target === '198.51.100.0/24'), false);
+});
+
+
+test('search engines and AI agents are told not to crawl', async () => {
+  for (const pathname of ['/robots.txt', '/ai.txt', '/agents.txt']) {
+    const response = await api(pathname);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type') || '', /text\/plain/);
+    assert.match(response.headers.get('x-robots-tag') || '', /noindex/);
+    assert.match(await response.text(), /Disallow: \//);
+  }
+  const home = await api('/');
+  assert.match(home.headers.get('x-robots-tag') || '', /noindex/);
 });

@@ -21,6 +21,7 @@ small, independently reviewable subversions on `main`.
 | 1.2.0 | Public upload folders with expiring, capped, revocable drop links | `feat: add public upload folders` |
 | 1.2.1 | Brand links back home and a Nimbus-styled embedded PDF viewer | `feat: polish preview pages and embed PDFs` |
 | 1.3.0 | Admin IP bans with CIDR ranges, expiry, revocation, and request blocking | `feat: add IP banning to the admin console` |
+| 1.4.0 | System-wide IP bans and crawler/AI opt-out files | `feat: make IP bans system-wide and add crawler policy` |
 
 ## 1.0 preparation
 

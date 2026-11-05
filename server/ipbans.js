@@ -90,7 +90,13 @@ function ipMatchesNet(ip, net) {
   if (!family || family !== net.family) return false;
   const value = ipToBigInt(normalized, family);
   const shift = BigInt((family === 4 ? 32 : 128) - net.prefix);
-  return value >> shift === net.value >> shift;
+  return (value >> shift) === (net.value >> shift);
+}
+
+export function ipMatchesTarget(ip, target) {
+  const net = targetNet(target);
+  if (!net) return false;
+  return ipMatchesNet(ip, net);
 }
 
 function loadActiveBans(force = false) {
@@ -127,10 +133,6 @@ export function findActiveBan(ip) {
 
 export function ipBanMiddleware(req, res, next) {
   try {
-    if (req.user?.role === 'admin') {
-      next();
-      return;
-    }
     const ip = normalizeIp(req.ip || req.socket?.remoteAddress || '');
     if (!ip) {
       next();

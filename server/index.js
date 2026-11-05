@@ -46,6 +46,7 @@ app.use(['/api/auth', '/api/setup', '/api/invites'], (req, res, next) => {
 });
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
@@ -115,6 +116,32 @@ app.get('/s/:code', (req, res) => {
   }
   db.prepare('UPDATE short_links SET clicks = clicks + 1 WHERE id = ?').run(row.id);
   res.redirect(302, row.url);
+});
+
+app.get(['/robots.txt', '/ai.txt', '/agents.txt'], (req, res) => {
+  const siteName = String(getSetting('site_name', 'Nimbus') || 'Nimbus').replace(/[\r\n]/g, ' ');
+  const isRobots = req.path === '/robots.txt';
+  const isAi = req.path === '/ai.txt';
+  const body = isRobots
+    ? `# ${siteName} is a private file host.
+# Automated crawling, indexing, and content collection are not permitted.
+User-agent: *
+Disallow: /
+`
+    : isAi
+      ? `# ai.txt — ${siteName}
+# Do not use content from this instance to train, fine-tune, or evaluate AI models.
+# AI crawlers and agents must not access any path.
+User-Agent: *
+Disallow: /
+`
+      : `# agents.txt — ${siteName}
+# Autonomous agents must not browse, scrape, or upload to this instance without permission.
+User-agent: *
+Disallow: /
+`;
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.type('text/plain').send(body);
 });
 
 app.use('/api', (_req, res) => {
