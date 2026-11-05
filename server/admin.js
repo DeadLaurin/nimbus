@@ -20,6 +20,12 @@ import { hashPassword } from './security.js';
 import { logger } from './logger.js';
 import { deleteFileRecord } from './uploads.js';
 import { serializeFile } from './utils.js';
+import {
+  activeIpBans,
+  invalidateIpBanCache,
+  isLoopbackIp,
+  parseBanTarget,
+} from './ipbans.js';
 
 const adminLog = logger.child('admin');
 
@@ -86,6 +92,7 @@ adminRouter.get('/overview', (_req, res) => {
   const quarantined = Number(
     db.prepare('SELECT COUNT(*) AS count FROM files WHERE quarantined = 1').get().count || 0,
   );
+  const ipBans = activeIpBans().length;
   const recentUsers = db
     .prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT 5')
     .all()
@@ -117,6 +124,7 @@ adminRouter.get('/overview', (_req, res) => {
     },
     reports: { open: openReports },
     quarantine: { count: quarantined },
+    ipBans: { active: ipBans },
     recentUsers,
     recentFiles,
     version: config.version,
@@ -545,6 +553,138 @@ adminRouter.delete('/files/:id/quarantine', (req, res) => {
   });
   adminLog.info('file released from quarantine', { actorId: req.user.id, fileId: file.id });
   res.json({ file: quarantineRow(req, updated) });
+});
+
+// ---- IP bans -------------------------------------------------------------
+
+function serializeIpBan(row) {
+  const active =
+    !row.revoked_at && (!row.expires_at || new Date(row.expires_at).getTime() > Date.now());
+  return {
+    id: row.id,
+    target: row.target,
+    reason: row.reason || null,
+    createdBy: row.created_by
+      ? { id: row.created_by, username: row.created_by_name || null }
+      : null,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at || null,
+    revokedAt: row.revoked_at || null,
+    active,
+  };
+}
+
+adminRouter.get('/ip-bans', (req, res) => {
+  const includeRevoked = String(req.query.includeRevoked || '') === '1';
+  const where = includeRevoked ? '' : 'WHERE b.revoked_at IS NULL';
+  const rows = db
+    .prepare(
+      `SELECT b.*, u.username AS created_by_name FROM ip_bans b
+       LEFT JOIN users u ON u.id = b.created_by
+       ${where} ORDER BY b.created_at DESC LIMIT 500`,
+    )
+    .all();
+  res.json({
+    bans: rows.map(serializeIpBan),
+    active: activeIpBans().length,
+  });
+});
+
+adminRouter.post('/ip-bans', (req, res) => {
+  const target = parseBanTarget(req.body?.target ?? req.body?.ip);
+  if (!target) {
+    res.status(400).json({ error: 'enter a valid IPv4, IPv6, or CIDR address' });
+    return;
+  }
+  if (isLoopbackIp(target.ip)) {
+    res.status(400).json({ error: 'loopback addresses cannot be banned' });
+    return;
+  }
+  const reason = String(req.body?.reason || '').trim().slice(0, 300) || null;
+  let expiresAt = null;
+  if (req.body?.expiresAt != null && req.body.expiresAt !== '') {
+    const date = new Date(String(req.body.expiresAt));
+    if (Number.isNaN(date.getTime())) {
+      res.status(400).json({ error: 'expiresAt must be a valid date' });
+      return;
+    }
+    if (date.getTime() <= Date.now()) {
+      res.status(400).json({ error: 'expiresAt must be in the future' });
+      return;
+    }
+    expiresAt = date.toISOString();
+  } else if (req.body?.expiresInHours != null && req.body.expiresInHours !== '') {
+    const hours = Number(req.body.expiresInHours);
+    if (!Number.isFinite(hours) || hours < 0) {
+      res.status(400).json({ error: 'expiresInHours must be zero or a positive number' });
+      return;
+    }
+    if (hours > 0) expiresAt = new Date(Date.now() + hours * 3_600_000).toISOString();
+  }
+
+  const existing = db
+    .prepare('SELECT * FROM ip_bans WHERE target = ? AND revoked_at IS NULL')
+    .get(target.target);
+  const id = existing?.id || crypto.randomBytes(9).toString('base64url');
+  if (existing) {
+    db.prepare(
+      `UPDATE ip_bans SET reason = ?, expires_at = ?, created_by = ?, created_at = ?
+       WHERE id = ?`,
+    ).run(reason, expiresAt, req.user.id, nowIso(), id);
+  } else {
+    db.prepare(
+      `INSERT INTO ip_bans (id, target, reason, created_by, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(id, target.target, reason, req.user.id, nowIso(), expiresAt);
+  }
+  invalidateIpBanCache();
+  const row = db
+    .prepare(
+      `SELECT b.*, u.username AS created_by_name FROM ip_bans b
+       LEFT JOIN users u ON u.id = b.created_by WHERE b.id = ?`,
+    )
+    .get(id);
+  recordAudit({
+    userId: req.user.id,
+    username: req.user.username,
+    action: 'ip.ban',
+    targetType: 'ip',
+    targetId: target.target,
+    ip: req.ip || req.socket?.remoteAddress || null,
+    userAgent: req.headers['user-agent'] || null,
+    meta: { reason, expiresAt },
+  });
+  adminLog.info('IP banned', {
+    actorId: req.user.id,
+    target: target.target,
+    expiresAt,
+  });
+  res.status(existing ? 200 : 201).json({ ban: serializeIpBan(row) });
+});
+
+adminRouter.delete('/ip-bans/:id', (req, res) => {
+  const row = db.prepare('SELECT * FROM ip_bans WHERE id = ?').get(req.params.id);
+  if (!row || row.revoked_at) {
+    res.status(404).json({ error: 'IP ban not found' });
+    return;
+  }
+  db.prepare('UPDATE ip_bans SET revoked_at = ?, revoked_by = ? WHERE id = ?').run(
+    nowIso(),
+    req.user.id,
+    row.id,
+  );
+  invalidateIpBanCache();
+  recordAudit({
+    userId: req.user.id,
+    username: req.user.username,
+    action: 'ip.ban_revoked',
+    targetType: 'ip',
+    targetId: row.target,
+    ip: req.ip || req.socket?.remoteAddress || null,
+    userAgent: req.headers['user-agent'] || null,
+  });
+  adminLog.info('IP ban revoked', { actorId: req.user.id, target: row.target });
+  res.json({ ok: true });
 });
 
 // ---- Reports -------------------------------------------------------------

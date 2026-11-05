@@ -249,10 +249,22 @@ export interface AdminOverview {
   files: { total: number; bytes: number; views: number };
   reports: { open: number };
   quarantine?: { count: number };
+  ipBans?: { active: number };
   recentUsers: AdminUser[];
   recentFiles: FileItem[];
   version: string;
   caddy: { enabled: boolean; domain: string };
+}
+
+export interface IpBan {
+  id: string;
+  target: string;
+  reason: string | null;
+  createdBy: { id: string; username: string | null } | null;
+  createdAt: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  active: boolean;
 }
 
 export interface AdminReport {

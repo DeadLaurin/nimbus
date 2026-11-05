@@ -79,6 +79,9 @@ instance is served.
 - Session invalidation on lock, password reset, or security reset, with API
   token and passkey revocation.
 - Login rate limiting and redacted logs.
+- **Admin IP bans** for IPv4, IPv6, and CIDR ranges with optional reasons,
+  durations, revocation, and a block on every non-admin route. Administrators
+  keep access and loopback addresses are protected from lockout mistakes.
 
 ### Operations
 

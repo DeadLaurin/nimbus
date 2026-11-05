@@ -1230,3 +1230,77 @@ test('original filenames and preview links work, and preview pages can be disabl
     headers: { cookie: adminCookie },
   });
 });
+
+test('admins can ban and revoke IP addresses', async () => {
+  const memberDenied = await json('/api/admin/ip-bans', {
+    method: 'POST',
+    headers: auth(aliceCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ target: '203.0.113.9' }),
+  });
+  assert.equal(memberDenied.response.status, 403);
+
+  const invalid = await json('/api/admin/ip-bans', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ target: 'not-an-ip' }),
+  });
+  assert.equal(invalid.response.status, 400);
+
+  const loopback = await json('/api/admin/ip-bans', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ target: '127.0.0.1' }),
+  });
+  assert.equal(loopback.response.status, 400);
+
+  const created = await json('/api/admin/ip-bans', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ target: '203.0.113.9', reason: 'abuse', expiresInHours: 1 }),
+  });
+  assert.equal(created.response.status, 201);
+  assert.equal(created.body.ban.target, '203.0.113.9');
+  assert.equal(created.body.ban.active, true);
+
+  const cidr = await json('/api/admin/ip-bans', {
+    method: 'POST',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ target: '198.51.100.0/24', reason: 'range' }),
+  });
+  assert.equal(cidr.response.status, 201);
+
+  const list = await json('/api/admin/ip-bans', { headers: { cookie: adminCookie } });
+  assert.equal(list.response.status, 200);
+  assert.ok(list.body.bans.some((ban) => ban.target === '203.0.113.9'));
+  assert.ok(list.body.bans.some((ban) => ban.target === '198.51.100.0/24'));
+
+  const blocked = await api('/api/health', { headers: { 'x-forwarded-for': '203.0.113.9' } });
+  assert.equal(blocked.status, 403);
+  const blockedRange = await api('/api/health', { headers: { 'x-forwarded-for': '198.51.100.77' } });
+  assert.equal(blockedRange.status, 403);
+  const blockedPage = await api('/', { headers: { 'x-forwarded-for': '198.51.100.77' } });
+  assert.equal(blockedPage.status, 403);
+  const normal = await api('/api/health');
+  assert.equal(normal.status, 200);
+  const adminBypass = await api('/api/auth/me', {
+    headers: { cookie: adminCookie, 'x-forwarded-for': '203.0.113.9' },
+  });
+  assert.equal(adminBypass.status, 200);
+
+  const revokeOne = await json(`/api/admin/ip-bans/${created.body.ban.id}`, {
+    method: 'DELETE',
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(revokeOne.response.status, 200);
+  const revokeRange = await json(`/api/admin/ip-bans/${cidr.body.ban.id}`, {
+    method: 'DELETE',
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(revokeRange.response.status, 200);
+
+  const unbanned = await api('/api/health', { headers: { 'x-forwarded-for': '203.0.113.9' } });
+  assert.equal(unbanned.status, 200);
+  const after = await json('/api/admin/ip-bans', { headers: { cookie: adminCookie } });
+  assert.equal(after.body.bans.some((ban) => ban.target === '203.0.113.9'), false);
+  assert.equal(after.body.bans.some((ban) => ban.target === '198.51.100.0/24'), false);
+});

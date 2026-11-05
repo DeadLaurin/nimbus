@@ -47,6 +47,7 @@ import type {
   Bootstrap,
   CaddyStatus,
   FileItem,
+  IpBan,
   UpdateStatus,
   User,
 } from '../lib/types';
@@ -72,7 +73,7 @@ import {
   useToast,
 } from '../components/ui';
 
-type AdminTab = 'overview' | 'users' | 'invites' | 'statistics' | 'audit' | 'reports' | 'quarantine' | 'backups' | 'server' | 'logs' | 'settings';
+type AdminTab = 'overview' | 'users' | 'invites' | 'statistics' | 'audit' | 'reports' | 'quarantine' | 'bans' | 'backups' | 'server' | 'logs' | 'settings';
 
 export function AdminPage({
   user,
@@ -106,7 +107,7 @@ export function AdminPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '1.2.1'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '1.3.0'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner
@@ -130,6 +131,7 @@ export function AdminPage({
           { value: 'audit', label: 'Audit', icon: <ScrollText className="size-3.5" aria-hidden="true" /> },
           { value: 'reports', label: 'Reports', icon: <Flag className="size-3.5" aria-hidden="true" /> },
           { value: 'quarantine', label: 'Quarantine', icon: <ShieldAlert className="size-3.5" aria-hidden="true" /> },
+          { value: 'bans', label: 'IP bans', icon: <Ban className="size-3.5" aria-hidden="true" /> },
           { value: 'backups', label: 'Backups', icon: <Archive className="size-3.5" aria-hidden="true" /> },
           { value: 'server', label: 'Server', icon: <Server className="size-3.5" aria-hidden="true" /> },
           { value: 'logs', label: 'Logs', icon: <Terminal className="size-3.5" aria-hidden="true" /> },
@@ -144,6 +146,7 @@ export function AdminPage({
       {tab === 'audit' ? <AuditTab /> : null}
       {tab === 'reports' ? <ReportsTab onChanged={onDataChanged} /> : null}
       {tab === 'quarantine' ? <QuarantineTab onChanged={onDataChanged} /> : null}
+      {tab === 'bans' ? <IpBansTab onChanged={onDataChanged} /> : null}
       {tab === 'backups' ? <BackupsTab /> : null}
       {tab === 'server' ? (
         <ServerTab onSettingsChanged={onSettingsChanged} onDataChanged={onDataChanged} />
@@ -181,12 +184,13 @@ function OverviewTab({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-6">
         <StatCard icon={Users} label="Users" value={String(data.users.total)} note={`${data.users.active} active · ${data.users.locked} locked`} onClick={() => onTab('users')} />
         <StatCard icon={HardDrive} label="Storage" value={formatBytes(data.files.bytes)} note={`${data.files.total} file${data.files.total === 1 ? '' : 's'}`} />
         <StatCard icon={FileText} label="Views" value={String(data.files.views)} note="Across all files" />
         <StatCard icon={Flag} label="Open reports" value={String(data.reports.open)} note="Awaiting review" warning={data.reports.open > 0} onClick={() => onTab('reports')} />
         <StatCard icon={ShieldAlert} label="Quarantined" value={String(data.quarantine?.count || 0)} note="Files held for review" warning={(data.quarantine?.count || 0) > 0} onClick={() => onTab('quarantine')} />
+        <StatCard icon={Ban} label="IP bans" value={String(data.ipBans?.active || 0)} note="Blocked addresses" warning={(data.ipBans?.active || 0) > 0} onClick={() => onTab('bans')} />
       </div>
 
       <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
@@ -1357,6 +1361,191 @@ function QuarantineTab({ onChanged }: { onChanged: () => void }) {
         }}
         onConfirm={remove}
       />
+    </div>
+  );
+}
+
+function IpBansTab({ onChanged }: { onChanged: () => void }) {
+  const [bans, setBans] = useState<IpBan[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [target, setTarget] = useState('');
+  const [reason, setReason] = useState('');
+  const [duration, setDuration] = useState('0');
+  const [busy, setBusy] = useState(false);
+  const [revoking, setRevoking] = useState('');
+  const [error, setError] = useState('');
+  const { notify } = useToast();
+
+  async function load() {
+    setLoading(true);
+    try {
+      const result = await api.get<{ bans: IpBan[] }>('/api/admin/ip-bans');
+      setBans(result.bans);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'Could not load IP bans');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function addBan(event: FormEvent) {
+    event.preventDefault();
+    if (!target.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.post<{ ban: IpBan }>('/api/admin/ip-bans', {
+        target: target.trim(),
+        reason: reason.trim(),
+        expiresInHours: Number(duration) || 0,
+      });
+      setTarget('');
+      setReason('');
+      setDuration('0');
+      await load();
+      onChanged();
+      notify({ title: 'IP banned', description: result.ban.target });
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'Could not ban that address');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revoke(ban: IpBan) {
+    setRevoking(ban.id);
+    try {
+      await api.delete(`/api/admin/ip-bans/${ban.id}`);
+      await load();
+      onChanged();
+      notify({ title: 'IP ban revoked', description: ban.target });
+    } catch (caught) {
+      notify({
+        title: 'Could not revoke ban',
+        description: caught instanceof ApiError ? caught.message : 'Try again',
+        tone: 'error',
+      });
+    } finally {
+      setRevoking('');
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <section className="glass-card rounded-2xl p-4">
+        <div className="flex items-center gap-2.5">
+          <Ban className="size-4 text-primary" aria-hidden="true" />
+          <div>
+            <h2 className="text-sm font-semibold">Ban an IP address</h2>
+            <p className="mt-0.5 text-2xs leading-relaxed text-muted-foreground">
+              Blocks matching IPv4, IPv6, or CIDR ranges from every non-admin request. Signed-in
+              administrators keep access so a mistake cannot lock you out, and loopback addresses
+              cannot be banned.
+            </p>
+          </div>
+        </div>
+        <form onSubmit={addBan} className="mt-3 grid gap-3 sm:grid-cols-[1fr_1.2fr_160px_auto] sm:items-end">
+          <Field label="IP or CIDR" id="ban-target">
+            <Input
+              id="ban-target"
+              value={target}
+              onChange={(event) => setTarget(event.target.value)}
+              placeholder="203.0.113.9 or 198.51.100.0/24"
+              className="h-8 font-mono text-xs"
+              required
+            />
+          </Field>
+          <Field label="Reason" id="ban-reason" hint="optional">
+            <Input
+              id="ban-reason"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Abuse, scraping, spam…"
+              className="h-8 text-xs"
+            />
+          </Field>
+          <Field label="Duration" id="ban-duration">
+            <Select
+              id="ban-duration"
+              value={duration}
+              onChange={(event) => setDuration(event.target.value)}
+              className="h-8 text-xs"
+            >
+              <option value="0">Permanent</option>
+              <option value="1">1 hour</option>
+              <option value="24">24 hours</option>
+              <option value="168">7 days</option>
+              <option value="720">30 days</option>
+            </Select>
+          </Field>
+          <Button type="submit" size="sm" disabled={busy || !target.trim()}>
+            {busy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Ban className="size-3.5" aria-hidden="true" />}
+            Ban IP
+          </Button>
+        </form>
+        {error ? <p className="mt-2 text-2xs text-destructive">{error}</p> : null}
+      </section>
+
+      <section className="glass-card overflow-hidden rounded-2xl">
+        <div className="flex items-center justify-between border-b border-border/40 px-4 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <ShieldOff className="size-4 text-primary" aria-hidden="true" />
+            <div>
+              <h2 className="text-sm font-semibold">Banned addresses</h2>
+              <p className="text-2xs text-muted-foreground">Active and expired bans that were not revoked.</p>
+            </div>
+          </div>
+          <Badge variant="outline">{bans.filter((ban) => ban.active).length} active</Badge>
+        </div>
+        {loading ? (
+          <SpinnerBlock label="Loading IP bans…" />
+        ) : !bans.length ? (
+          <EmptyState
+            icon={<Ban className="size-5" aria-hidden="true" />}
+            title="No IP bans"
+            description="Addresses you ban from here will be blocked until you revoke them or their duration ends."
+          />
+        ) : (
+          <ul className="divide-y divide-border/30">
+            {bans.map((ban) => (
+              <li key={ban.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code className="rounded-md border border-border/40 bg-input/30 px-2 py-0.5 font-mono text-xs">{ban.target}</code>
+                    <Badge variant={ban.active ? 'success' : 'outline'}>{ban.active ? 'Active' : 'Expired'}</Badge>
+                  </div>
+                  <p className="mt-1 text-2xs text-muted-foreground">
+                    {ban.reason || 'No reason given'}
+                    {' · by '}
+                    {ban.createdBy?.username ? `@${ban.createdBy.username}` : 'an administrator'}
+                    {' · '}
+                    {formatDate(ban.createdAt)}
+                    {ban.expiresAt ? ` · expires ${formatDate(ban.expiresAt)}` : ' · permanent'}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void revoke(ban)}
+                  disabled={revoking === ban.id}
+                >
+                  {revoking === ban.id ? (
+                    <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ShieldCheck className="size-3.5" aria-hidden="true" />
+                  )}
+                  Revoke
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

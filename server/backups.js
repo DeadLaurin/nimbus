@@ -173,6 +173,7 @@ export async function createUserBackup(userId, { label = 'user' } = {}) {
       'DELETE FROM short_links WHERE user_id <> ?',
       'DELETE FROM api_tokens WHERE user_id <> ?',
       'DELETE FROM user_preferences WHERE user_id <> ?',
+      'DELETE FROM ip_bans',
       'DELETE FROM passkeys WHERE user_id <> ?',
       'DELETE FROM recovery_codes WHERE user_id <> ?',
       'DELETE FROM partial_uploads WHERE user_id <> ?',

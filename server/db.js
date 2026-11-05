@@ -236,6 +236,17 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS ip_bans (
+    id TEXT PRIMARY KEY,
+    target TEXT NOT NULL,
+    reason TEXT,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT,
+    revoked_at TEXT,
+    revoked_by TEXT
+  );
+
   CREATE INDEX IF NOT EXISTS idx_files_created ON files(created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_files_user ON files(user_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_files_expires ON files(expires_at);
@@ -249,6 +260,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_log(user_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_audit_action_created ON audit_log(action, created_at);
+  CREATE INDEX IF NOT EXISTS idx_ip_bans_active ON ip_bans(revoked_at, expires_at);
+  CREATE INDEX IF NOT EXISTS idx_ip_bans_target ON ip_bans(target);
 `);
 
 // Upgrade databases created by the 0.1 prototype.

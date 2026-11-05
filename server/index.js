@@ -15,6 +15,7 @@ import { reconcileUpdateJob, updateRouter, startUpdateScheduler } from './update
 import { attachAuth, authRouter, cleanupAuthChallenges } from './auth.js';
 import { setupRouter } from './setup.js';
 import { logger, requestLogger } from './logger.js';
+import { ipBanMiddleware } from './ipbans.js';
 import { deleteFileRecord, fileRouter, uploadRouter } from './uploads.js';
 
 const app = express();
@@ -52,6 +53,7 @@ app.use((req, res, next) => {
 });
 app.use(attachAuth);
 app.use(requestLogger);
+app.use(ipBanMiddleware);
 app.use(auditRequest);
 app.use((req, res, next) => {
   if (req.secure || req.headers['x-forwarded-proto'] === 'https') {

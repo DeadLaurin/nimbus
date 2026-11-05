@@ -3,6 +3,21 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-11-04
+
+### Added
+
+- **IP bans** in the admin console: ban IPv4 addresses, IPv6 addresses, and CIDR
+  ranges with an optional reason and duration (permanent, hour, day, week, or
+  month), review active/expired bans, and revoke them. The overview shows the
+  active ban count, and blocked requests are recorded in the security log.
+
+### Security
+
+- Banned addresses are blocked on every route, including API and public file
+  links. Loopback addresses cannot be banned, and authenticated administrators
+  bypass the ban list so a mistaken ban cannot lock the owner out.
+
 ## [1.2.1] - 2026-11-04
 
 ### Added

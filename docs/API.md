@@ -428,6 +428,22 @@ return `404` when private, `503` during lockdown, and respect the global
 | `PATCH` | `/api/admin/reports/:id` | `{status,resolutionNote}` |
 | `POST` | `/api/admin/reports/:id/delete-target` | Delete reported file/link |
 
+## IP bans
+
+All `/api/admin/ip-bans` routes require an administrator browser session.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/admin/ip-bans` | List active and expired bans (`includeRevoked=1` also shows revoked) |
+| `POST` | `/api/admin/ip-bans` | Ban an address; body `{target, reason?, expiresInHours?}` or `{expiresAt}` |
+| `DELETE` | `/api/admin/ip-bans/:id` | Revoke a ban |
+
+`target` accepts IPv4, IPv6, or CIDR notation (for example `203.0.113.9` or
+`198.51.100.0/24`). `expiresInHours: 0` means permanent. Loopback addresses are
+rejected. Bans apply to all non-admin requests, including API and public file
+links; authenticated administrators bypass the list so the owner cannot be locked
+out.
+
 ## Quarantine
 
 | Method | Path | Purpose |

@@ -20,6 +20,7 @@ small, independently reviewable subversions on `main`.
 | 1.1.0 | Admin file quarantine and a blocking password-change screen for imported/reset accounts | `feat: quarantine files and fix pending password gate` |
 | 1.2.0 | Public upload folders with expiring, capped, revocable drop links | `feat: add public upload folders` |
 | 1.2.1 | Brand links back home and a Nimbus-styled embedded PDF viewer | `feat: polish preview pages and embed PDFs` |
+| 1.3.0 | Admin IP bans with CIDR ranges, expiry, revocation, and request blocking | `feat: add IP banning to the admin console` |
 
 ## 1.0 preparation
 
