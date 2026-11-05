@@ -80,8 +80,9 @@ instance is served.
   token and passkey revocation.
 - Login rate limiting and redacted logs.
 - **Admin IP bans** for IPv4, IPv6, and CIDR ranges with optional reasons,
-  durations, revocation, and a system-wide block on every route. Your current
-  address cannot be banned, and loopback addresses are rejected.
+  durations, revocation, and a system-wide block on every route. Audit rows have a
+  one-click **Ban** action, your current address cannot be banned, and loopback
+  addresses are rejected.
 - `robots.txt`, `ai.txt`, and `agents.txt` disallow crawling, scraping, and AI
   training, backed by a global `X-Robots-Tag` and `noindex` metadata.
 

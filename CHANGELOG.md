@@ -3,6 +3,14 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] - 2026-11-04
+
+### Added
+
+- A **Ban** button on each audit-trail row with an IP address, so an offending
+  address can be banned directly from the audit tab. Loopback rows stay hidden
+  from the action, and the IP bans tab remains available for manual management.
+
 ## [1.4.0] - 2026-11-04
 
 ### Changed

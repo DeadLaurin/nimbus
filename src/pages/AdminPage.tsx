@@ -107,7 +107,7 @@ export function AdminPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '1.4.0'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '1.4.1'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner
@@ -638,6 +638,35 @@ function AuditTab() {
   const [q, setQ] = useState('');
   const [username, setUsername] = useState('');
   const [error, setError] = useState('');
+  const [banning, setBanning] = useState('');
+  const [bannedIps, setBannedIps] = useState<string[]>([]);
+  const { notify } = useToast();
+
+  function isLoopback(ip: string) {
+    const normalized = ip.replace(/^::ffff:/i, '').toLowerCase();
+    return normalized === '127.0.0.1' || normalized === '::1';
+  }
+
+  async function banIp(entry: AuditEntry) {
+    if (!entry.ip || banning) return;
+    setBanning(entry.id);
+    try {
+      await api.post('/api/admin/ip-bans', {
+        target: entry.ip,
+        reason: `Banned from audit log: ${entry.action}`.slice(0, 300),
+      });
+      setBannedIps((current) => (current.includes(entry.ip as string) ? current : [...current, entry.ip as string]));
+      notify({ title: 'IP banned', description: entry.ip });
+    } catch (caught) {
+      notify({
+        title: 'Could not ban IP',
+        description: message(caught),
+        tone: 'error',
+      });
+    } finally {
+      setBanning('');
+    }
+  }
 
   async function load() {
     setLoading(true);
@@ -677,7 +706,7 @@ function AuditTab() {
       {loading ? <SpinnerBlock label="Loading audit trail…" /> : entries.length ? (
         <div className="divide-y divide-border/30">
           {entries.map((entry) => (
-            <div key={entry.id} className="grid gap-1 px-4 py-2.5 text-2xs sm:grid-cols-[130px_110px_minmax(0,1fr)_150px_52px] sm:items-center">
+            <div key={entry.id} className="grid gap-1 px-4 py-2.5 text-2xs sm:grid-cols-[130px_110px_minmax(0,1fr)_140px_44px_62px] sm:items-center">
               <span className="text-muted-foreground">{formatDate(entry.createdAt)}</span>
               <span className="truncate font-medium">{entry.username || 'anonymous'}</span>
               <span className="min-w-0">
@@ -686,6 +715,26 @@ function AuditTab() {
               </span>
               <span className="truncate font-mono text-[10px] text-muted-foreground">{entry.ip || '—'}</span>
               <Badge variant={entry.status && entry.status < 400 ? 'success' : 'outline'}>{entry.status || '—'}</Badge>
+              <span>
+                {entry.ip && !isLoopback(entry.ip) ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-1.5 text-[10px] text-warning hover:bg-warning/10 hover:text-warning"
+                    onClick={() => void banIp(entry)}
+                    disabled={banning === entry.id || bannedIps.includes(entry.ip)}
+                    title={`Ban ${entry.ip}`}
+                  >
+                    {banning === entry.id ? (
+                      <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Ban className="size-3" aria-hidden="true" />
+                    )}
+                    {bannedIps.includes(entry.ip) ? 'Banned' : 'Ban'}
+                  </Button>
+                ) : null}
+              </span>
             </div>
           ))}
         </div>
