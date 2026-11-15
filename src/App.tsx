@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { CloudUpload } from 'lucide-react';
 import { api, ApiError } from './lib/api';
 import type {
@@ -33,6 +33,12 @@ import { Button, ConfirmDialog, Spinner, SpinnerBlock, ToastProvider, useToast }
 import { copyText } from './lib/utils';
 
 const AdminPage = lazy(() => import('./pages/AdminPage').then((module) => ({ default: module.AdminPage })));
+
+const PAGE_SIZE = 24;
+/** Background library refresh cadence while the tab is visible. */
+const QUIET_REFRESH_MS = 45_000;
+/** Ignore focus/visibility refreshes that land right after another fetch. */
+const REFRESH_MIN_GAP_MS = 4_000;
 
 const BLANK_PREFS: UserPreferences = {
   declutter: false,
@@ -117,6 +123,14 @@ function NimbusApp() {
   const [tokensLoading, setTokensLoading] = useState(true);
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
   const [dataRev, setDataRev] = useState(0);
+
+  // Silent refresh plumbing: keeps the visible list stable while new data lands.
+  const filesRef = useRef<FileItem[]>([]);
+  const refreshingRef = useRef(false);
+  const lastRefreshRef = useRef(0);
+  const listKeyRef = useRef('');
+  filesRef.current = files;
+  listKeyRef.current = `${kind}|${sort}|${folder}|${ownerFilter}|${debouncedQuery}`;
 
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -286,6 +300,98 @@ function NimbusApp() {
     return () => window.removeEventListener('paste', onPaste);
   }, [uploadOpen, detailFile, confirmTarget]);
 
+  /**
+   * Refresh library, stats, folders, links and (for admins) accounts without
+   * touching any loading flags, so the UI never flashes a skeleton.
+   */
+  const refreshAllQuietly = useCallback(async () => {
+    if (!user || refreshingRef.current) return;
+    if (document.visibilityState !== 'visible') return;
+    refreshingRef.current = true;
+    lastRefreshRef.current = Date.now();
+    const startedKey = listKeyRef.current;
+
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), page: '1', kind, sort });
+    if (debouncedQuery) params.set('q', debouncedQuery);
+    if (folder) params.set('folder', folder);
+    if (user.role === 'admin' && ownerFilter !== 'all') params.set('owner', ownerFilter);
+
+    const [filesResult, statsResult, folderResult, linkResult, userResult] = await Promise.allSettled([
+      api.get<FilesResult>(`/api/files?${params.toString()}`),
+      api.get<Stats>('/api/stats'),
+      api.get<{ folders: Folder[] }>('/api/folders'),
+      api.get<{ links: ShortLink[] }>('/api/short-links'),
+      user.role === 'admin'
+        ? api.get<{ users: AdminUser[] }>('/api/admin/users?limit=100')
+        : Promise.resolve(null),
+    ]);
+    refreshingRef.current = false;
+
+    if (filesResult.status === 'fulfilled' && listKeyRef.current === startedKey) {
+      const fresh = filesResult.value.files;
+      const freshTotal = filesResult.value.total;
+      const current = filesRef.current;
+      // A single page can be replaced wholesale, which also drops files that were
+      // deleted or quarantined elsewhere. Multi-page lists keep their loaded tail.
+      const merged =
+        current.length <= PAGE_SIZE ? fresh : mergeRefreshedFiles(fresh, current, freshTotal, sort);
+      const next = freshTotal > 0 ? merged.slice(0, freshTotal) : merged;
+      filesRef.current = next;
+      setFiles(next);
+      setTotal(freshTotal);
+      setHasMore(next.length < freshTotal);
+      setPage(Math.max(1, Math.ceil(next.length / PAGE_SIZE)));
+    } else if (
+      filesResult.status === 'rejected' &&
+      filesResult.reason instanceof ApiError &&
+      filesResult.reason.status === 401
+    ) {
+      setUser(null);
+    }
+
+    if (statsResult.status === 'fulfilled') setStats(statsResult.value);
+    if (folderResult.status === 'fulfilled') setFolders(folderResult.value.folders);
+    if (linkResult.status === 'fulfilled') setLinks(linkResult.value.links);
+    if (userResult.status === 'fulfilled' && userResult.value) setAdminUsers(userResult.value.users);
+  }, [user, kind, sort, debouncedQuery, folder, ownerFilter]);
+
+  // Periodically pick up files uploaded from ShareX, another device, or another tab.
+  useEffect(() => {
+    if (!user) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void refreshAllQuietly();
+    }, QUIET_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [user, refreshAllQuietly]);
+
+  // Refresh when the tab/window regains focus or becomes visible again.
+  useEffect(() => {
+    if (!user) return;
+    function refreshWhenActive() {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastRefreshRef.current < REFRESH_MIN_GAP_MS) return;
+      void refreshAllQuietly();
+    }
+    document.addEventListener('visibilitychange', refreshWhenActive);
+    window.addEventListener('focus', refreshWhenActive);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshWhenActive);
+      window.removeEventListener('focus', refreshWhenActive);
+    };
+  }, [user, refreshAllQuietly]);
+
+  // Refresh when moving between in-app screens (admin → library, settings → home, …).
+  useEffect(() => {
+    if (!user) return;
+    if (!['home', 'library', 'links', 'reports', 'admin'].includes(route)) return;
+    void refreshAllQuietly();
+    // Intentionally keyed on the route only: filter changes are handled by the
+    // library query effect, and re-running this on every filter change would
+    // duplicate requests.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route, user?.id]);
+
   const navigate = useCallback((next: Route) => {
     window.location.hash = `/${next}`;
     setRoute(next);
@@ -307,7 +413,12 @@ function NimbusApp() {
       if (folder) params.set('folder', folder);
       if (user?.role === 'admin' && ownerFilter !== 'all') params.set('owner', ownerFilter);
       const result = await api.get<FilesResult>(`/api/files?${params.toString()}`);
-      setFiles((current) => [...current, ...result.files]);
+      setFiles((current) => {
+        const seen = new Set(current.map((file) => file.id));
+        const next = [...current, ...result.files.filter((file) => !seen.has(file.id))];
+        filesRef.current = next;
+        return next;
+      });
       setPage(result.page);
       setTotal(result.total);
       setHasMore(result.hasMore);
@@ -822,6 +933,30 @@ function BootScreen() {
       </div>
     </div>
   );
+}
+
+/** Keep the loaded tail of the list, but let the fresh first page win. */
+function mergeRefreshedFiles(fresh: FileItem[], current: FileItem[], total: number, sort: string) {
+  const freshIds = new Set(fresh.map((file) => file.id));
+  const kept = current.filter((file) => !freshIds.has(file.id));
+  const merged = sortFiles([...fresh, ...kept], sort);
+  return total > 0 ? merged.slice(0, total) : merged;
+}
+
+function sortFiles(files: FileItem[], sort: string) {
+  const copy = [...files];
+  switch (sort) {
+    case 'oldest':
+      return copy.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    case 'largest':
+      return copy.sort((a, b) => b.size - a.size);
+    case 'views':
+      return copy.sort((a, b) => b.views - a.views);
+    case 'name':
+      return copy.sort((a, b) => a.name.localeCompare(b.name));
+    default:
+      return copy.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
 }
 
 function getConfirmCopy(target: ConfirmTarget | null) {
