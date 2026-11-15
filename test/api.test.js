@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -1315,6 +1315,73 @@ test('admins can ban and revoke IP addresses', async () => {
   assert.equal(after.body.bans.some((ban) => ban.target === '198.51.100.0/24'), false);
 });
 
+
+function commandAvailable(binary, args = ['-version']) {
+  try {
+    return spawnSync(binary, args, { stdio: 'ignore' }).status === 0;
+  } catch {
+    return false;
+  }
+}
+
+const samplePdf = Buffer.from(`%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj
+4 0 obj<</Length 78>>stream
+BT /F1 28 Tf 72 700 Td (Nimbus PDF preview) Tj ET
+0.2 0.4 0.8 rg 72 600 468 60 re f
+endstream
+endobj
+5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+trailer<</Root 1 0 R>>
+`);
+
+test('videos get a generated poster frame', { skip: !commandAvailable('ffmpeg') }, async () => {
+  const clipPath = path.join(dataDir, 'clip.mp4');
+  const created = spawnSync(
+    'ffmpeg',
+    ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=0x3366cc:s=320x240:d=2', '-pix_fmt', 'yuv420p', '-y', clipPath],
+    { stdio: 'ignore' },
+  );
+  assert.equal(created.status, 0);
+
+  const form = new FormData();
+  form.append('file', new Blob([await readFile(clipPath)], { type: 'video/mp4' }), 'clip.mp4');
+  const uploaded = await json('/api/upload', {
+    method: 'POST',
+    headers: { cookie: adminCookie },
+    body: form,
+  });
+  assert.equal(uploaded.response.status, 200);
+  const file = uploaded.body.files[0];
+  assert.equal(file.kind, 'video');
+  assert.equal(file.width, 320);
+  assert.equal(file.height, 240);
+  assert.ok(file.thumbnailUrl, 'expected a generated thumbnail URL');
+
+  const thumb = await api(new URL(file.thumbnailUrl).pathname);
+  assert.equal(thumb.status, 200);
+  assert.match(thumb.headers.get('content-type') || '', /image\/webp/);
+});
+
+test('pdfs get a first-page preview thumbnail', { skip: !commandAvailable('gs') }, async () => {
+  const form = new FormData();
+  form.append('file', new Blob([samplePdf], { type: 'application/pdf' }), 'preview.pdf');
+  const uploaded = await json('/api/upload', {
+    method: 'POST',
+    headers: { cookie: adminCookie },
+    body: form,
+  });
+  assert.equal(uploaded.response.status, 200);
+  const file = uploaded.body.files[0];
+  assert.equal(file.kind, 'document');
+  assert.ok(file.thumbnailUrl, 'expected a generated thumbnail URL');
+
+  const thumb = await api(new URL(file.thumbnailUrl).pathname);
+  assert.equal(thumb.status, 200);
+  assert.match(thumb.headers.get('content-type') || '', /image\/webp/);
+});
 
 test('search engines and AI agents are told not to crawl', async () => {
   for (const pathname of ['/robots.txt', '/ai.txt', '/agents.txt']) {

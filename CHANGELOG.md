@@ -3,6 +3,26 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-11-15
+
+### Added
+
+- **Video poster frames**: uploads now capture a frame about one second into the
+  clip and show it in the gallery, list view, file details (as the video poster),
+  public folder galleries, and link previews (`og:image`).
+- **PDF first-page previews**: the first page is rendered, margins trimmed, and
+  cached as a WebP thumbnail so PDFs no longer appear as a generic document icon
+  in the library.
+- `scripts/backfill-thumbnails.mjs` generates previews for files uploaded or
+  imported before this release, with `--dry-run`, `--limit`, `--force`, and
+  `--kind video|pdf` options.
+
+### Changed
+
+- The container image bundles `ffmpeg` and `ghostscript`; systemd installs can add
+  them from the distribution. Missing tools degrade to the existing icon
+  fallback instead of failing an upload.
+
 ## [1.4.2] - 2026-11-04
 
 ### Changed

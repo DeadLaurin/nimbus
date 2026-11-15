@@ -188,6 +188,7 @@ export function FileDetail({
             ) : file.kind === 'video' ? (
               <video
                 src={file.url}
+                poster={file.thumbnailUrl || undefined}
                 controls
                 className="relative max-h-[58vh] w-full max-w-full rounded-lg bg-black shadow-2xl shadow-black/50"
               />

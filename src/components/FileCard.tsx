@@ -10,6 +10,7 @@ import {
   FileVideo,
   LockKeyhole,
   MoreHorizontal,
+  Play,
   ShieldAlert,
   Trash2,
 } from 'lucide-react';
@@ -98,6 +99,13 @@ export function FileCard({
             className="transition-transform duration-500 group-hover:scale-[1.025]"
           />
           <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent opacity-80" />
+          {file.kind === 'video' && file.thumbnailUrl ? (
+            <span className="pointer-events-none absolute inset-0 z-[5] grid place-items-center">
+              <span className="grid size-11 place-items-center rounded-full border border-white/25 bg-black/45 text-white shadow-lg shadow-black/40 backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
+                <Play className="ml-0.5 size-4 fill-current" aria-hidden="true" />
+              </span>
+            </span>
+          ) : null}
         </button>
 
         <div className="pointer-events-none absolute left-2 top-2 z-10 flex flex-wrap items-center gap-1.5">

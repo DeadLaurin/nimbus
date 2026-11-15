@@ -12,6 +12,7 @@ import { recordAudit } from './audit.js';
 import { db, getSetting, nowIso } from './db.js';
 import { requireUploadAuth } from './auth.js';
 import { hashPassword, randomId, sha256, verifyPassword, verifyPasswordAsync } from './security.js';
+import { pdfDetails, previewKind, videoDetails } from './thumbnails.js';
 import {
   extensionForMime,
   extensionOf,
@@ -376,6 +377,20 @@ export function assertAllowedUploadType(originalName, mime, effectiveExt = '') {
   }
 }
 
+const IMAGE_EXTENSIONS = new Set(['avif', 'bmp', 'gif', 'heic', 'ico', 'jpeg', 'jpg', 'png', 'svg', 'tif', 'tiff', 'webp']);
+
+/** Pick the right preview generator for an upload, if the type supports one. */
+async function mediaDetails(filePath, ext, id, mime, stripMetadata) {
+  const extension = String(ext || '').toLowerCase();
+  if (String(mime).startsWith('image/') || IMAGE_EXTENSIONS.has(extension)) {
+    return imageDetails(filePath, extension, id, stripMetadata);
+  }
+  const kind = previewKind(mime, extension);
+  if (kind === 'video') return videoDetails(filePath, id);
+  if (kind === 'pdf') return pdfDetails(filePath, id);
+  return { width: null, height: null, thumbnail: null, removedGps: 0 };
+}
+
 function pickUploadResponseUrl(req, row, options) {
   const serialized = serializeFile(req, row, {
     domain: options.domain,
@@ -417,11 +432,7 @@ export async function finalizeUpload({
     // Keep the multer size if stat races with the rename.
   }
 
-  const imageExtensions = new Set(['avif', 'bmp', 'gif', 'heic', 'ico', 'jpeg', 'jpg', 'png', 'svg', 'tif', 'tiff', 'webp']);
-  const details =
-    String(mime).startsWith('image/') || imageExtensions.has(ext)
-      ? await imageDetails(destination, ext, id, options.stripMetadata !== false)
-      : { width: null, height: null, thumbnail: null, removedGps: 0 };
+  const details = await mediaDetails(destination, ext, id, mime, options.stripMetadata !== false);
   const effectiveMime = details.thumbnail
     ? inferMime(cleanName, mime)
     : mime || 'application/octet-stream';

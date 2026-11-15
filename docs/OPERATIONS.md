@@ -146,6 +146,37 @@ written to `/tmp/nimbus-import-report.json`, so copy them somewhere safe before
 the next import run overwrites that file. Administrators can also reset a password
 from **Admin → Users**.
 
+After an import, run `node scripts/backfill-thumbnails.mjs` to create poster
+frames for videos and first-page previews for PDFs.
+
+## Media thumbnails
+
+Image thumbnails are generated with the bundled `sharp` library. Videos and PDFs
+need two optional host tools:
+
+- `ffmpeg` / `ffprobe` — captures a poster frame about one second into a video
+  (falling back to the first frame when the clip is shorter).
+- `ghostscript` (`gs`) — renders page one of a PDF, trims the page margins, and
+  stores it as WebP.
+
+The published Docker image bundles both. On a systemd install add them yourself:
+
+```bash
+sudo apt install ffmpeg ghostscript
+```
+
+Without them uploads still work; those files fall back to a type icon. Existing
+files can be backfilled at any time:
+
+```bash
+node scripts/backfill-thumbnails.mjs --dry-run
+node scripts/backfill-thumbnails.mjs
+```
+
+Options: `--limit N`, `--force` (regenerate existing previews), and
+`--kind video|pdf`. The script uses the checkout's `DATA_DIR` and can run while
+the service is up.
+
 ## Uninstall
 
 Both deployment modes have an uninstaller. It preserves the database, uploads,

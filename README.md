@@ -16,8 +16,9 @@ instance is served.
 
 - Drag-and-drop, clipboard paste, and a fast upload dialog.
 - Images, video, audio, PDFs, archives, and arbitrary files.
-- Image thumbnails, optional client-side compression, optional metadata stripping
-  (enabled by default), and original/random stored filenames.
+- Image thumbnails, video poster frames (about one second in), and PDF
+  first-page previews, plus optional client-side compression, optional metadata
+  stripping (enabled by default), and original/random stored filenames.
 - Expiry, max views, password-protected links, folders, and short links.
 - Private-by-default folders with optional public Nimbus gallery links.
 - **Public upload folders**: share a `/d/<token>` drop link so anyone can upload
