@@ -21,16 +21,27 @@ import { deleteFileRecord, fileRouter, uploadRouter } from './uploads.js';
 const app = express();
 
 app.disable('x-powered-by');
-const trustedProxies = new Set([
-  '127.0.0.1',
-  '::1',
-  '::ffff:127.0.0.1',
+
+// Reverse-proxy hops we trust to set X-Forwarded-For. Express resolves upstream
+// addresses right-to-left, so both Nginx Proxy Manager and Cloudflare's edge must
+// be trusted for `req.ip` to reach the real client.
+const CLOUDFLARE_RANGES = [
+  '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22',
+  '141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20',
+  '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+  '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+  '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32',
+  '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32',
+];
+const trustedProxies = [
+  'loopback',
   ...String(process.env.NIMBUS_TRUSTED_PROXIES || '')
     .split(',')
     .map((entry) => entry.trim())
     .filter(Boolean),
-]);
-app.set('trust proxy', (ip) => trustedProxies.has(String(ip)));
+  ...CLOUDFLARE_RANGES,
+];
+app.set('trust proxy', trustedProxies);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '128kb' }));
 app.use(['/api/auth', '/api/setup', '/api/invites'], (req, res, next) => {

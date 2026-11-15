@@ -3,6 +3,26 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.5.1] - 2026-11-15
+
+### Fixed
+
+- **Client IPs behind a proxy chain** now resolve to the real visitor. Trusted-proxy
+  matching accepts IPv4-mapped IPv6 socket addresses (the previous `::ffff:` form
+  never matched, so uploads recorded the Nginx Proxy Manager address), and
+  Cloudflare's published edge ranges are trusted so a
+  `client → Cloudflare → proxy` chain stops at the client. Uploaded IPs, audit
+  rows, rate limits, and IP bans all use the corrected address. Spoofed
+  `X-Forwarded-For` values from untrusted hops are still ignored.
+
+### Added
+
+- `scripts/nimbus-upload.sh`, a curl-only chunked uploader for clients that need
+  to work through Cloudflare's 100 MB request limit — usable from a macOS
+  Shortcut's *Run Shell Script* action, ShareX scripts, or cron.
+- API and operations docs covering Cloudflare request limits, chunked uploads,
+  and reverse-proxy trust (`NIMBUS_TRUSTED_PROXIES`).
+
 ## [1.5.0] - 2026-11-15
 
 ### Added

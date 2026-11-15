@@ -227,6 +227,28 @@ Rules:
 - Parallel chunks receive `409`; expired/reused tokens receive `410`.
 - `GET /api/user/files/incomplete` lists active sessions.
 
+### Cloudflare and other request-size limits
+
+Cloudflare rejects request bodies over 100 MB on Free/Pro/Business plans (200 MB
+on Enterprise) before they reach Nimbus. Chunked uploads sidestep that because
+every request is only one chunk: the default 4 MiB, and 64 MiB maximum, both fit
+every plan. The web UI switches to this endpoint automatically once a file is
+larger than the configured chunk size.
+
+Any other client — a script, an iOS/macOS Shortcut, or ShareX — must also send
+chunks. `scripts/nimbus-upload.sh` does this with `curl` only and can be called
+from a macOS Shortcut's *Run Shell Script* action:
+
+```bash
+NIMBUS_TOKEN=nmb_... ./scripts/nimbus-upload.sh https://upload.example.com video.mov
+```
+
+It prints one URL per file. `NIMBUS_CHUNK_SIZE` (bytes, default 4 MiB) and
+`NIMBUS_FOLDER` / `NIMBUS_EXPIRES` headers are supported. Read the effective
+chunk size from `GET /api/config` (`chunkSize`) so a client follows the admin
+setting. A single-request upload cannot be salvaged above Cloudflare's limit:
+the request never reaches the origin, so the client has to chunk.
+
 ## Files
 
 | Method | Path | Notes |

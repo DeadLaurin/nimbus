@@ -351,7 +351,7 @@ Copy `.env.example` to `.env`:
 | `NIMBUS_MAX_USERS` | `100` | Default account ceiling |
 | `NIMBUS_PUBLIC_UPLOADS` | `false` | Allow anonymous uploads |
 | `NIMBUS_SECURE_COOKIES` | `false` | Secure cookies behind HTTPS |
-| `NIMBUS_TRUSTED_PROXIES` | loopback only | Comma-separated proxy IPs trusted for `X-Forwarded-For` |
+| `NIMBUS_TRUSTED_PROXIES` | loopback only | Comma-separated proxy IPs trusted for `X-Forwarded-For`. Cloudflare's published ranges are always trusted, so a Cloudflare → Nginx Proxy Manager chain still resolves the real client. |
 | `NIMBUS_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
 | `NIMBUS_CADDY_VERSION` | `2.10.2` | Managed Caddy release |
 | `NIMBUS_GIT_REMOTE` | `origin` | Update remote |

@@ -212,6 +212,32 @@ disabled, `/p/:name` redirects to `/u/:name`, file cards and post-upload copy us
 the raw URL, and the file detail dialog continues to expose whichever links are
 available. Raw file access always remains at `/u/:name`.
 
+## Reverse proxies and client IPs
+
+Nimbus stores the client address on every upload and audit row and uses it for
+IP bans and rate limits. Behind a proxy, `X-Forwarded-For` is only trusted from
+addresses listed in `NIMBUS_TRUSTED_PROXIES` (plus loopback and Cloudflare's
+published ranges, which are built in).
+
+```dotenv
+# Nginx Proxy Manager, for example
+NIMBUS_TRUSTED_PROXIES=192.0.2.10
+```
+
+Both the proxy and the Cloudflare edge must be trusted for the real client to be
+resolved. If uploads show the proxy's own address (`::ffff:192.0.2.10`), the
+proxy entry is missing or in the wrong format — IPv4 and IPv4-mapped IPv6 forms
+both match. When Cloudflare is in front of the proxy, a request chain such as
+`client, cloudflare-edge` resolves to `client`.
+
+Verify with:
+
+```bash
+curl -s https://api.ipify.org                          # your public address
+curl -sI https://share.example.com/api/health          # then check the log line
+journalctl -u nimbus -n 5 | grep '"ip"'
+```
+
 ## Docker
 
 The image is intentionally update-agnostic: rebuild from the source checkout with

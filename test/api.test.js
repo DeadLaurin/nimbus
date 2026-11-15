@@ -1383,6 +1383,22 @@ test('pdfs get a first-page preview thumbnail', { skip: !commandAvailable('gs') 
   assert.match(thumb.headers.get('content-type') || '', /image\/webp/);
 });
 
+test('forwarded client addresses resolve through trusted proxies', async () => {
+  const form = new FormData();
+  form.append('file', new Blob([png], { type: 'image/png' }), 'forwarded.png');
+  const uploaded = await json('/api/upload', {
+    method: 'POST',
+    headers: {
+      cookie: adminCookie,
+      // Cloudflare edge hop in front of the real client.
+      'x-forwarded-for': '198.18.7.9, 172.71.10.10',
+    },
+    body: form,
+  });
+  assert.equal(uploaded.response.status, 200);
+  assert.equal(uploaded.body.files[0].uploadIp, '198.18.7.9');
+});
+
 test('search engines and AI agents are told not to crawl', async () => {
   for (const pathname of ['/robots.txt', '/ai.txt', '/agents.txt']) {
     const response = await api(pathname);
