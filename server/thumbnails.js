@@ -131,7 +131,12 @@ export async function pdfDetails(filePath, id) {
   const result = emptyDetails();
   const pagePath = path.join(config.tmpDir, `${id}-page.png`);
   const thumbPath = path.join(config.thumbsDir, `${id}.webp`);
+  // Ghostscript's SAFER mode only reads files with known extensions, so an
+  // imported PDF stored without one is rendered from a temporary `.pdf` copy.
+  const needsCopy = path.extname(filePath).toLowerCase() !== '.pdf';
+  const sourcePath = needsCopy ? path.join(config.tmpDir, `${id}-src.pdf`) : filePath;
   try {
+    if (needsCopy) await fsp.copyFile(filePath, sourcePath);
     await runTool('gs', [
       '-q', '-dSAFER', '-dBATCH', '-dNOPAUSE',
       '-sDEVICE=png16m',
@@ -139,7 +144,7 @@ export async function pdfDetails(filePath, id) {
       '-r96', '-g1200x1600', '-dPDFFitPage',
       '-dFirstPage=1', '-dLastPage=1',
       `-sOutputFile=${pagePath}`,
-      filePath,
+      sourcePath,
     ]);
 
     let source = pagePath;
@@ -162,6 +167,7 @@ export async function pdfDetails(filePath, id) {
     await fsp.rm(thumbPath, { force: true });
   } finally {
     await fsp.rm(pagePath, { force: true });
+    if (needsCopy) await fsp.rm(sourcePath, { force: true });
   }
   return result;
 }
