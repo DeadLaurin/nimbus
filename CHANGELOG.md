@@ -3,6 +3,28 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-11-15
+
+### Added
+
+- **Optional preview frames**, ShareX-style, for any file with a visual preview.
+  A file can use a short block of custom CSS declarations (border, radius,
+  padding, background, shadow, and so on) or an uploaded PNG/WebP border image
+  that is applied with CSS `border-image`, so corners keep their shape at any
+  size. Frames render on the public preview page and in the file details dialog,
+  are off by default, and can be changed or removed for existing uploads.
+- `POST /api/files/:id/frame` and `DELETE /api/files/:id/frame` for border
+  artwork, plus an acceptance-vs-replace flow in the file editor with presets
+  (Thin, Card, Polaroid, Glow).
+- Border artwork is included in full and per-user backups.
+
+### Security
+
+- Custom frame CSS is validated as declarations only: selectors, braces,
+  at-rules, `<`/`>`, `expression()`, and `javascript:` values are rejected, the
+  preview page CSP still blocks external images, and in-app rendering uses a
+  scoped, contained wrapper.
+
 ## [1.5.1] - 2026-11-15
 
 ### Fixed

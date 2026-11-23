@@ -249,6 +249,35 @@ chunk size from `GET /api/config` (`chunkSize`) so a client follows the admin
 setting. A single-request upload cannot be salvaged above Cloudflare's limit:
 the request never reaches the origin, so the client has to chunk.
 
+### Preview frames
+
+Each file can carry an optional ShareX-style border that decorates its preview
+page. It is off by default and editable at any time (existing uploads included):
+
+```json
+{
+  "frame": {
+    "mode": "css",
+    "css": "border: 4px solid #e9a24b; border-radius: 16px; padding: 10px;",
+    "slice": 22,
+    "width": 18
+  }
+}
+```
+
+- `mode`: `none`, `css`, or `image`.
+- `css`: CSS **declarations only** (no selectors, braces, `@` rules, or `<`/`>`),
+  applied to the preview `<figure>`. Up to 2000 characters.
+- `image`: upload artwork first with `POST /api/files/:id/frame` (PNG, WebP, or
+  JPEG up to 8 MB). It is stored as WebP with transparency and used via CSS
+  `border-image`, so corners keep their shape at any size.
+- `slice` (1–50 %) and `width` (1–200 px) control the border-image slicing and
+  thickness.
+
+Serialized files include `frame: null` when the feature is unused, otherwise
+`{ mode, css, slice, width, imageUrl }`. The border image is served publicly next
+to its file at `/fr/:name` so shared preview links render it without a session.
+
 ## Files
 
 | Method | Path | Notes |
@@ -258,6 +287,8 @@ the request never reaches the origin, so the client has to chunk.
 | `GET` | `/api/files/:id` | Owner or admin only |
 | `GET` | `/p/:name` | Embedded preview page (redirects raw when disabled) |
 | `PATCH` | `/api/files/:id` | Edit name, password, expiry, max views, folder |
+| `POST` | `/api/files/:id/frame` | Upload or replace a border image (multipart `file`) |
+| `DELETE` | `/api/files/:id/frame` | Remove the frame and its border image |
 | `DELETE` | `/api/files/:id` | Owner or admin only |
 | `GET` | `/api/stats` | Personal stats; admins can request `?scope=all` |
 | `GET` | `/api/config` | Effective user limits, chunk size, and preferences |

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import {
   CalendarClock,
   Check,
@@ -9,6 +9,7 @@ import {
   FileImage,
   FileText,
   FolderOpen,
+  Frame,
   HardDrive,
   Link2,
   LoaderCircle,
@@ -31,7 +32,14 @@ import {
   kindLabel,
   likelyDate,
 } from '../lib/utils';
-import { Badge, Button, buttonStyles, CopyButton, Input, Label, Modal, Select, Switch, useToast } from './ui';
+import { Badge, Button, buttonStyles, CopyButton, Input, Label, Modal, Segmented, Select, Switch, Textarea, useToast } from './ui';
+
+const FRAME_PRESETS = [
+  { label: 'Thin', css: 'border: 2px solid rgba(255,255,255,0.18); border-radius: 10px;' },
+  { label: 'Card', css: 'padding: 14px; background: #ffffff; border-radius: 18px; box-shadow: 0 24px 60px rgba(0,0,0,0.45);' },
+  { label: 'Polaroid', css: 'padding: 16px 16px 54px; background: #f7f4ee; border-radius: 6px; box-shadow: 0 18px 50px rgba(0,0,0,0.45);' },
+  { label: 'Glow', css: 'border: 1px solid rgba(233,162,75,0.6); border-radius: 14px; box-shadow: 0 0 0 6px rgba(233,162,75,0.14), 0 24px 70px rgba(0,0,0,0.5);' },
+];
 
 export function FileDetail({
   file,
@@ -60,6 +68,12 @@ export function FileDetail({
   const [editPassword, setEditPassword] = useState('');
   const [editRemovePassword, setEditRemovePassword] = useState(false);
   const [editFolder, setEditFolder] = useState('');
+  const [editFrameMode, setEditFrameMode] = useState<'none' | 'css' | 'image'>('none');
+  const [editFrameCss, setEditFrameCss] = useState('');
+  const [editFrameSlice, setEditFrameSlice] = useState('22');
+  const [editFrameWidth, setEditFrameWidth] = useState('18');
+  const [editFrameFile, setEditFrameFile] = useState<File | null>(null);
+  const [frameBusy, setFrameBusy] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState('');
   const [quarantineOpen, setQuarantineOpen] = useState(false);
@@ -67,6 +81,22 @@ export function FileDetail({
   const [quarantineBusy, setQuarantineBusy] = useState(false);
   const { notify } = useToast();
   const isOwner = Boolean(file && file.ownerId === currentUserId);
+  const supportsFrame = Boolean(file && ['image', 'video'].includes(file.kind));
+  const frame = file?.frame || null;
+  const frameClass = frame?.mode === 'css' ? `nimbus-frame-${file?.id}` : undefined;
+  const frameImageStyle: CSSProperties | undefined =
+    frame?.mode === 'image' && frame.imageUrl
+      ? {
+          borderWidth: `${frame.width}px`,
+          borderStyle: 'solid',
+          borderColor: 'transparent',
+          borderImage: `url("${frame.imageUrl}") ${frame.slice}% / ${frame.width}px stretch`,
+          backgroundColor: 'transparent',
+        }
+      : undefined;
+  const frameWrapperStyle: CSSProperties | undefined = frame
+    ? { ...frameImageStyle, contain: 'layout paint', maxWidth: '100%' }
+    : undefined;
 
   useEffect(() => {
     setShortLink(null);
@@ -86,6 +116,11 @@ export function FileDetail({
     setEditPassword('');
     setEditRemovePassword(false);
     setEditFolder(file.folderId || '');
+    setEditFrameMode(file.frame?.mode || 'none');
+    setEditFrameCss(file.frame?.css || '');
+    setEditFrameSlice(String(file.frame?.slice ?? 22));
+    setEditFrameWidth(String(file.frame?.width ?? 18));
+    setEditFrameFile(null);
     setEditError('');
     setEditOpen(true);
   }
@@ -104,14 +139,53 @@ export function FileDetail({
       if (editRemovePassword) body.password = '';
       else if (editPassword) body.password = editPassword;
       if (isOwner) body.folderId = editFolder;
+      if (supportsFrame) {
+        if (editFrameMode === 'image' && !file.frame?.imageUrl && !editFrameFile) {
+          setEditError('Choose a border image before saving.');
+          setEditBusy(false);
+          return;
+        }
+        body.frame = {
+          mode: editFrameMode,
+          css: editFrameCss,
+          slice: Number(editFrameSlice) || 22,
+          width: Number(editFrameWidth) || 18,
+        };
+      }
+      let next: FileItem;
+      if (supportsFrame && editFrameMode === 'image' && editFrameFile) {
+        const form = new FormData();
+        form.append('file', editFrameFile);
+        const uploaded = await api.postForm<{ file: FileItem }>(`/api/files/${file.id}/frame`, form);
+        next = uploaded.file;
+      }
       const result = await api.patch<{ file: FileItem }>(`/api/files/${file.id}`, body);
-      onUpdated(result.file);
+      next = result.file;
+      onUpdated(next);
+      setEditFrameFile(null);
       setEditOpen(false);
       notify({ title: 'File settings updated' });
     } catch (caught) {
       setEditError(caught instanceof ApiError ? caught.message : 'Could not update file settings');
     } finally {
       setEditBusy(false);
+    }
+  }
+
+  async function removeFrameImage() {
+    if (!file || frameBusy) return;
+    setFrameBusy(true);
+    setEditError('');
+    try {
+      const result = await api.delete<{ file: FileItem }>(`/api/files/${file.id}/frame`);
+      onUpdated(result.file);
+      setEditFrameMode('none');
+      setEditFrameFile(null);
+      notify({ title: 'Border image removed' });
+    } catch (caught) {
+      setEditError(caught instanceof ApiError ? caught.message : 'Could not remove the border image');
+    } finally {
+      setFrameBusy(false);
     }
   }
 
@@ -179,19 +253,38 @@ export function FileDetail({
         <div className="grid lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="checkerboard relative flex min-h-[280px] items-center justify-center overflow-hidden border-b border-border/40 p-4 lg:min-h-[540px] lg:border-b-0 lg:border-r">
             <div className="pointer-events-none absolute inset-0 bg-black/10" />
+            {frame?.mode === 'css' ? (
+              <style>{`.${frameClass}{${frame.css}}`}</style>
+            ) : null}
             {file.kind === 'image' ? (
-              <img
-                src={file.url}
-                alt={file.originalName}
-                className="relative max-h-[58vh] w-auto max-w-full rounded-lg object-contain shadow-2xl shadow-black/50"
-              />
+              <div
+                className={cn('relative', frame && 'max-h-[58vh]', frame?.mode === 'css' && frameClass)}
+                style={frameWrapperStyle}
+              >
+                <img
+                  src={file.url}
+                  alt={file.originalName}
+                  className={cn(
+                    'relative block max-h-[58vh] w-auto max-w-full object-contain',
+                    !frame && 'rounded-lg shadow-2xl shadow-black/50',
+                  )}
+                />
+              </div>
             ) : file.kind === 'video' ? (
-              <video
-                src={file.url}
-                poster={file.thumbnailUrl || undefined}
-                controls
-                className="relative max-h-[58vh] w-full max-w-full rounded-lg bg-black shadow-2xl shadow-black/50"
-              />
+              <div
+                className={cn('relative w-full max-w-full', frame?.mode === 'css' && frameClass)}
+                style={frameWrapperStyle}
+              >
+                <video
+                  src={file.url}
+                  poster={file.thumbnailUrl || undefined}
+                  controls
+                  className={cn(
+                    'relative max-h-[58vh] w-full max-w-full object-contain',
+                    !frame && 'rounded-lg bg-black shadow-2xl shadow-black/50',
+                  )}
+                />
+              </div>
             ) : file.kind === 'audio' ? (
               <div className="relative w-full max-w-sm rounded-2xl border border-border/50 bg-card/80 p-5 text-center">
                 <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-primary/15 text-primary">
@@ -438,6 +531,13 @@ export function FileDetail({
                   value={file.expiresAt ? formatDate(file.expiresAt) : 'Never'}
                 />
                 <DetailRow icon={FileText} label="Type" value={file.mime} mono />
+                {file.frame ? (
+                  <DetailRow
+                    icon={Frame}
+                    label="Preview frame"
+                    value={file.frame.mode === 'image' ? 'Border image' : 'Custom CSS'}
+                  />
+                ) : null}
                 <DetailRow icon={FileImage} label="Stored as" value={file.name} mono />
                 {file.uploadIp ? <DetailRow icon={ShieldCheck} label="Upload IP" value={file.uploadIp} mono /> : null}
                 {file.viaPublic ? <DetailRow icon={ShieldCheck} label="Source" value="Public upload" /> : null}
@@ -546,6 +646,107 @@ export function FileDetail({
             <span className="text-xs font-medium">Remove password protection</span>
             <Switch checked={editRemovePassword} onCheckedChange={setEditRemovePassword} label="Remove password" />
           </label>
+        ) : null}
+        {supportsFrame ? (
+          <div className="rounded-xl border border-border/40 bg-input/15 p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <Label className="mb-0">Preview frame</Label>
+              <span className="text-2xs text-muted-foreground">Optional</span>
+            </div>
+            <Segmented
+              value={editFrameMode}
+              onChange={(value) => setEditFrameMode(value as 'none' | 'css' | 'image')}
+              options={[
+                { value: 'none', label: 'None' },
+                { value: 'css', label: 'Custom CSS' },
+                { value: 'image', label: 'Border image' },
+              ]}
+            />
+            {editFrameMode === 'css' ? (
+              <div className="mt-2 space-y-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {FRAME_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => setEditFrameCss(preset.css)}
+                      className="rounded-full border border-border/50 bg-background/40 px-2.5 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <Textarea
+                  value={editFrameCss}
+                  onChange={(event) => setEditFrameCss(event.target.value)}
+                  rows={3}
+                  className="min-h-16 font-mono text-[11px]"
+                  placeholder="border: 2px solid #e9a24b; border-radius: 16px; padding: 10px;"
+                  aria-label="Custom frame CSS"
+                />
+                <p className="text-2xs leading-relaxed text-muted-foreground">
+                  Declarations only — <code>border</code>, <code>border-radius</code>,{' '}
+                  <code>padding</code>, <code>background</code>, <code>box-shadow</code>. Applied to this
+                  file's preview page.
+                </p>
+              </div>
+            ) : null}
+            {editFrameMode === 'image' ? (
+              <div className="mt-2 space-y-2">
+                <input
+                  type="file"
+                  accept="image/png,image/webp,image/jpeg"
+                  onChange={(event) => setEditFrameFile(event.target.files?.[0] || null)}
+                  className="block w-full cursor-pointer rounded-lg border border-border/50 bg-background/40 px-2.5 py-2 text-2xs text-muted-foreground file:mr-2 file:rounded-md file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-2xs file:font-medium file:text-foreground"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <Label htmlFor="edit-frame-slice" hint="%">Corner slice</Label>
+                    <Input
+                      id="edit-frame-slice"
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={editFrameSlice}
+                      onChange={(event) => setEditFrameSlice(event.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="edit-frame-width" hint="px">Border width</Label>
+                    <Input
+                      id="edit-frame-width"
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={editFrameWidth}
+                      onChange={(event) => setEditFrameWidth(event.target.value)}
+                    />
+                  </div>
+                </div>
+                <p className="text-2xs leading-relaxed text-muted-foreground">
+                  PNG or WebP with transparency works best. The image is sliced at the corners so it
+                  keeps its shape at any size.
+                </p>
+                {file?.frame?.imageUrl ? (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-border/40 bg-background/30 px-2.5 py-2">
+                    <span className="truncate text-2xs text-muted-foreground">
+                      Current border image is set
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      onClick={() => void removeFrameImage()}
+                      disabled={frameBusy}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         ) : null}
         {editError ? <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{editError}</p> : null}
         <div className="flex justify-end gap-2 pt-1">

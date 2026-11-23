@@ -131,6 +131,14 @@ export interface Stats {
 
 export type FileKind = 'image' | 'video' | 'audio' | 'document' | 'file';
 
+export interface FileFrame {
+  mode: 'css' | 'image';
+  css: string;
+  slice: number;
+  width: number;
+  imageUrl: string | null;
+}
+
 export interface FileItem {
   id: string;
   name: string;
@@ -164,6 +172,7 @@ export interface FileItem {
   quarantineReason?: string | null;
   folderId: string | null;
   folderName: string | null;
+  frame: FileFrame | null;
 }
 
 export interface Folder {

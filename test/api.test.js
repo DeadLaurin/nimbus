@@ -1399,6 +1399,72 @@ test('forwarded client addresses resolve through trusted proxies', async () => {
   assert.equal(uploaded.body.files[0].uploadIp, '198.18.7.9');
 });
 
+test('preview frames are optional and editable per file', async () => {
+  const form = new FormData();
+  form.append('file', new Blob([png], { type: 'image/png' }), 'framed.png');
+  const uploaded = await json('/api/upload', {
+    method: 'POST',
+    headers: { cookie: adminCookie },
+    body: form,
+  });
+  assert.equal(uploaded.response.status, 200);
+  const file = uploaded.body.files[0];
+  assert.equal(file.frame, null, 'frames are off by default');
+  const previewPath = new URL(file.previewUrl).pathname;
+  const plain = await (await api(previewPath)).text();
+  assert.doesNotMatch(plain, /class="framed"/);
+
+  const cssFrame = await json(`/api/files/${file.id}`, {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({
+      frame: {
+        mode: 'css',
+        css: 'border: 4px solid #e9a24b; border-radius: 12px;',
+        slice: 22,
+        width: 18,
+      },
+    }),
+  });
+  assert.equal(cssFrame.response.status, 200);
+  assert.equal(cssFrame.body.file.frame.mode, 'css');
+  const framed = await (await api(previewPath)).text();
+  assert.match(framed, /class="framed"/);
+  assert.match(framed, /border: 4px solid #e9a24b/);
+
+  const rejected = await json(`/api/files/${file.id}`, {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ frame: { mode: 'css', css: '} body { display: none } {' } }),
+  });
+  assert.equal(rejected.response.status, 400);
+  assert.match(rejected.body.error, /declarations only/);
+
+  const frameForm = new FormData();
+  frameForm.append('file', new Blob([png], { type: 'image/png' }), 'border.png');
+  const imaged = await json(`/api/files/${file.id}/frame`, {
+    method: 'POST',
+    headers: { cookie: adminCookie },
+    body: frameForm,
+  });
+  assert.equal(imaged.response.status, 200);
+  assert.equal(imaged.body.file.frame.mode, 'image');
+  const borderImage = await api(new URL(imaged.body.file.frame.imageUrl, base).pathname);
+  assert.equal(borderImage.status, 200);
+  assert.match(borderImage.headers.get('content-type') || '', /image\/webp/);
+  const withImage = await (await api(previewPath)).text();
+  assert.match(withImage, /border-image:url\("\/fr\//);
+
+  const cleared = await json(`/api/files/${file.id}/frame`, {
+    method: 'DELETE',
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(cleared.response.status, 200);
+  assert.equal(cleared.body.file.frame, null);
+  const afterClear = await (await api(previewPath)).text();
+  assert.doesNotMatch(afterClear, /class="framed"/);
+});
+
 test('search engines and AI agents are told not to crawl', async () => {
   for (const pathname of ['/robots.txt', '/ai.txt', '/agents.txt']) {
     const response = await api(pathname);

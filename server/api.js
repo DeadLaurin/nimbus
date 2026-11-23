@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { Router } from 'express';
+import multer from 'multer';
 import { config } from './config.js';
 import {
   db,
@@ -24,8 +25,18 @@ import { extensionOf, isTruthyHeader, parseDeletesAt, parseInteger, safeOriginal
 import { publicBaseUrl } from './site.js';
 import { hashPassword, randomId, randomToken, sha256, shortCode } from './security.js';
 import { logger } from './logger.js';
+import {
+  FRAME_IMAGE_LIMIT,
+  normalizeFrame,
+  removeFrameImageFile,
+  saveFrameImage,
+} from './frames.js';
 
 export const apiRouter = Router();
+const frameUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: FRAME_IMAGE_LIMIT, files: 1 },
+});
 const apiLog = logger.child('api');
 
 function dayKey(date) {
@@ -459,6 +470,24 @@ apiRouter.patch('/files/:id', requireAuth, (req, res) => {
       patch.folder_id = folder.id;
     }
   }
+  if ('frame' in (req.body || {})) {
+    let frame;
+    try {
+      frame = normalizeFrame(req.body.frame);
+    } catch (error) {
+      res.status(error.status || 400).json({ error: error.message });
+      return;
+    }
+    if (frame.mode === 'image' && !row.frame_image) {
+      res.status(400).json({ error: 'upload a border image before enabling that frame' });
+      return;
+    }
+    patch.frame_mode = frame.mode === 'none' ? null : frame.mode;
+    if (frame.mode === 'css') patch.frame_css = frame.css;
+    else if (frame.mode === 'none') patch.frame_css = null;
+    patch.frame_slice = frame.slice;
+    patch.frame_width = frame.width;
+  }
   if (!Object.keys(patch).length) {
     res.json({ file: serializeFile(req, row) });
     return;
@@ -483,8 +512,78 @@ apiRouter.patch('/files/:id', requireAuth, (req, res) => {
   res.json({ file: serializeFile(req, updated) });
 });
 
-apiRouter.delete('/files/:id', requireAuth, async (req, res, next) => {
+apiRouter.post('/files/:id/frame', requireAuth, (req, res, next) => {
+  frameUpload.single('file')(req, res, async (error) => {
+    if (error) {
+      const tooBig = error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE';
+      res.status(tooBig ? 413 : 400).json({
+        error: tooBig ? 'border image is too large (8 MB max)' : error.message,
+      });
+      return;
+    }
+    try {
+      const row = db.prepare('SELECT * FROM files WHERE id = ?').get(req.params.id);
+      if (!row || !canAccessFile(req, row)) {
+        res.status(404).json({ error: 'file not found' });
+        return;
+      }
+      if (!req.file?.buffer?.length) {
+        res.status(400).json({ error: 'attach the border image as the "file" field' });
+        return;
+      }
+      const previous = row.frame_image;
+      const saved = await saveFrameImage(row, req.file.buffer);
+      db.prepare('UPDATE files SET frame_image = ?, frame_mode = ? WHERE id = ?').run(
+        saved,
+        'image',
+        row.id,
+      );
+      if (previous && previous !== saved) await removeFrameImageFile(previous);
+      const updated = db
+        .prepare(
+          `SELECT f.*, fo.name AS folder_name, u.username AS owner_name FROM files f
+           JOIN users u ON u.id = f.user_id
+           LEFT JOIN folders fo ON fo.id = f.folder_id WHERE f.id = ?`,
+        )
+        .get(row.id);
+      apiLog.info('file frame image updated', { actorId: req.user.id, fileId: row.id });
+      res.json({ file: serializeFile(req, updated) });
+    } catch (caught) {
+      if (caught.status) {
+        res.status(caught.status).json({ error: caught.message });
+        return;
+      }
+      next(caught);
+    }
+  });
+});
+
+apiRouter.delete('/files/:id/frame', requireAuth, async (req, res, next) => {
   try {
+    const row = db.prepare('SELECT * FROM files WHERE id = ?').get(req.params.id);
+    if (!row || !canAccessFile(req, row)) {
+      res.status(404).json({ error: 'file not found' });
+      return;
+    }
+    await removeFrameImageFile(row.frame_image);
+    db.prepare(
+      'UPDATE files SET frame_image = NULL, frame_mode = NULL, frame_css = NULL WHERE id = ?',
+    ).run(row.id);
+    const updated = db
+      .prepare(
+        `SELECT f.*, fo.name AS folder_name, u.username AS owner_name FROM files f
+         JOIN users u ON u.id = f.user_id
+         LEFT JOIN folders fo ON fo.id = f.folder_id WHERE f.id = ?`,
+      )
+      .get(row.id);
+    apiLog.info('file frame cleared', { actorId: req.user.id, fileId: row.id });
+    res.json({ file: serializeFile(req, updated) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+apiRouter.delete('/files/:id', requireAuth, async (req, res, next) => {  try {
     const row = db.prepare('SELECT * FROM files WHERE id = ?').get(req.params.id);
     if (!row || !canAccessFile(req, row)) {
       res.status(404).json({ error: 'file not found' });

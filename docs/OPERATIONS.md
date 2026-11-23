@@ -47,6 +47,7 @@ manifest.json
 nimbus.db
 uploads/
 thumbnails/
+frames/
 avatars/
 ```
 

@@ -330,6 +330,12 @@ if (tableExists('files')) {
   ensureColumn('files', 'quarantined_by TEXT');
   ensureColumn('files', 'quarantine_reason TEXT');
   ensureColumn('files', 'folder_drop INTEGER NOT NULL DEFAULT 0');
+  // Per-file preview frame (ShareX-style border): off by default.
+  ensureColumn('files', 'frame_mode TEXT');
+  ensureColumn('files', 'frame_css TEXT');
+  ensureColumn('files', 'frame_image TEXT');
+  ensureColumn('files', 'frame_slice INTEGER NOT NULL DEFAULT 22');
+  ensureColumn('files', 'frame_width INTEGER NOT NULL DEFAULT 18');
   db.exec(
     'CREATE INDEX IF NOT EXISTS idx_files_quarantined ON files(quarantined, quarantined_at DESC)',
   );

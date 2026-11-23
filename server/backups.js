@@ -60,6 +60,7 @@ export async function createBackup({ label = 'manual' } = {}) {
     await fsp.mkdir(staging, { recursive: true });
     await fsp.mkdir(path.join(staging, 'uploads'), { recursive: true });
     await fsp.mkdir(path.join(staging, 'thumbnails'), { recursive: true });
+    await fsp.mkdir(path.join(staging, 'frames'), { recursive: true });
     await fsp.mkdir(path.join(staging, 'avatars'), { recursive: true });
 
     db.prepare('VACUUM INTO ?').run(snapshot);
@@ -78,6 +79,7 @@ export async function createBackup({ label = 'manual' } = {}) {
 
     await fsp.cp(config.uploadsDir, path.join(staging, 'uploads'), { recursive: true });
     await fsp.cp(config.thumbsDir, path.join(staging, 'thumbnails'), { recursive: true });
+    await fsp.cp(config.framesDir, path.join(staging, 'frames'), { recursive: true });
     await fsp.cp(path.join(config.dataDir, 'avatars'), path.join(staging, 'avatars'), { recursive: true });
 
     const counts = db
@@ -92,7 +94,7 @@ export async function createBackup({ label = 'manual' } = {}) {
       files: Number(counts.files || 0),
       bytes: Number(counts.bytes || 0),
       users: Number(users.count || 0),
-      includes: ['nimbus.db', 'uploads/', 'thumbnails/', 'avatars/'],
+      includes: ['nimbus.db', 'uploads/', 'thumbnails/', 'frames/', 'avatars/'],
       warning: 'Restore while Nimbus is stopped. Sessions, 2FA secrets, recovery codes, and invites are omitted.',
     };
     await fsp.writeFile(path.join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2));
@@ -104,7 +106,7 @@ export async function createBackup({ label = 'manual' } = {}) {
         portable: true,
         noMtime: false,
       },
-      ['manifest.json', 'nimbus.db', 'uploads', 'thumbnails', 'avatars'],
+      ['manifest.json', 'nimbus.db', 'uploads', 'thumbnails', 'frames', 'avatars'],
     );
 
     setSetting('last_backup_at', nowIso());
@@ -155,6 +157,7 @@ export async function createUserBackup(userId, { label = 'user' } = {}) {
     await fsp.mkdir(staging, { recursive: true });
     await fsp.mkdir(path.join(staging, 'uploads'), { recursive: true });
     await fsp.mkdir(path.join(staging, 'thumbnails'), { recursive: true });
+    await fsp.mkdir(path.join(staging, 'frames'), { recursive: true });
     await fsp.mkdir(path.join(staging, 'avatars'), { recursive: true });
 
     db.prepare('VACUUM INTO ?').run(snapshot);
@@ -188,7 +191,7 @@ export async function createUserBackup(userId, { label = 'user' } = {}) {
     snapshotDb.close();
 
     const files = db
-      .prepare('SELECT path, thumbnail, size FROM files WHERE user_id = ?')
+      .prepare('SELECT path, thumbnail, frame_image, size FROM files WHERE user_id = ?')
       .all(user.id);
     for (const file of files) {
       if (file.path && fs.existsSync(file.path)) {
@@ -196,6 +199,9 @@ export async function createUserBackup(userId, { label = 'user' } = {}) {
       }
       if (file.thumbnail && fs.existsSync(file.thumbnail)) {
         await fsp.copyFile(file.thumbnail, path.join(staging, 'thumbnails', path.basename(file.thumbnail)));
+      }
+      if (file.frame_image && fs.existsSync(file.frame_image)) {
+        await fsp.copyFile(file.frame_image, path.join(staging, 'frames', path.basename(file.frame_image)));
       }
     }
     if (user.avatar) {
@@ -221,7 +227,7 @@ export async function createUserBackup(userId, { label = 'user' } = {}) {
       files: Number(totals.files || 0),
       bytes: Number(totals.bytes || 0),
       users: 1,
-      includes: ['nimbus.db', 'uploads/', 'thumbnails/', 'avatars/'],
+      includes: ['nimbus.db', 'uploads/', 'thumbnails/', 'frames/', 'avatars/'],
       warning: 'User-scoped snapshot. Restore manually while Nimbus is stopped. 2FA secrets, recovery codes, and invites are omitted.',
     };
     await fsp.writeFile(path.join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2));
@@ -233,7 +239,7 @@ export async function createUserBackup(userId, { label = 'user' } = {}) {
         portable: true,
         noMtime: false,
       },
-      ['manifest.json', 'nimbus.db', 'uploads', 'thumbnails', 'avatars'],
+      ['manifest.json', 'nimbus.db', 'uploads', 'thumbnails', 'frames', 'avatars'],
     );
     setSetting('last_backup_at', nowIso());
     backupLog.info('user backup created', {

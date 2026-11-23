@@ -20,6 +20,7 @@ function number(value, fallback) {
 const dataDir = path.resolve(root, process.env.DATA_DIR || 'data');
 const uploadsDir = path.join(dataDir, 'uploads');
 const thumbsDir = path.join(dataDir, 'thumbnails');
+const framesDir = path.join(dataDir, 'frames');
 const partialsDir = path.join(dataDir, 'partials');
 const tmpDir = path.join(dataDir, 'tmp');
 const backupsDir = path.join(dataDir, 'backups');
@@ -29,6 +30,7 @@ const caddyDir = path.join(dataDir, 'caddy');
 fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 fs.mkdirSync(uploadsDir, { recursive: true });
 fs.mkdirSync(thumbsDir, { recursive: true, mode: 0o700 });
+fs.mkdirSync(framesDir, { recursive: true, mode: 0o700 });
 fs.mkdirSync(partialsDir, { recursive: true });
 fs.mkdirSync(tmpDir, { recursive: true });
 fs.mkdirSync(backupsDir, { recursive: true });
@@ -52,6 +54,7 @@ export const config = {
   dataDir,
   uploadsDir,
   thumbsDir,
+  framesDir,
   partialsDir,
   tmpDir,
   backupsDir,

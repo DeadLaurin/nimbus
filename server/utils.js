@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { absoluteUrl } from './site.js';
 import { getSetting, getUserPreferences } from './db.js';
+import { frameForFile } from './frames.js';
 
 const MIME_BY_EXT = {
   avif: 'image/avif',
@@ -194,6 +195,7 @@ export function serializeFile(req, file, extra = {}) {
     quarantineReason: req.user?.role === 'admin' ? file.quarantine_reason || null : undefined,
     folderId: file.folder_id || null,
     folderName: file.folder_name || null,
+    frame: frameForFile(file),
   };
 }
 
