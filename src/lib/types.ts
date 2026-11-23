@@ -132,11 +132,13 @@ export interface Stats {
 export type FileKind = 'image' | 'video' | 'audio' | 'document' | 'file';
 
 export interface FileFrame {
-  mode: 'css' | 'image';
+  mode: 'css' | 'image' | null;
   css: string;
   slice: number;
   width: number;
   imageUrl: string | null;
+  pageCss: string;
+  caption: string;
 }
 
 export interface FileItem {

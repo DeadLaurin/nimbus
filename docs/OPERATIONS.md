@@ -208,6 +208,14 @@ disable lockdown the same way. The setting is persisted in SQLite.
 
 ## Preview pages
 
+Each file can optionally customize its own preview page from **Edit → Preview
+page**: a description, page styling (background, text, theme variables), and a
+border built from CSS declarations or an uploaded border image. Frames are off by
+default, changes apply immediately, and existing uploads can be updated at any
+time. Custom CSS is restricted to declaration lists and the page CSP still blocks
+external resources, so a preview can be restyled but not turned into a different
+site.
+
 The admin setting **Use embedded file preview pages** is enabled by default. When
 disabled, `/p/:name` redirects to `/u/:name`, file cards and post-upload copy use
 the raw URL, and the file detail dialog continues to expose whichever links are

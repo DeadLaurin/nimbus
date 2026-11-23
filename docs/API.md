@@ -249,10 +249,13 @@ chunk size from `GET /api/config` (`chunkSize`) so a client follows the admin
 setting. A single-request upload cannot be salvaged above Cloudflare's limit:
 the request never reaches the origin, so the client has to chunk.
 
-### Preview frames
+### Preview customization
 
-Each file can carry an optional ShareX-style border that decorates its preview
-page. It is off by default and editable at any time (existing uploads included):
+Each file can carry an optional, per-file "share page" look: a border around the
+media, page-level styling, and a description. Everything is off by default and
+editable at any time, existing uploads included.
+
+`PATCH /api/files/:id`:
 
 ```json
 {
@@ -260,12 +263,14 @@ page. It is off by default and editable at any time (existing uploads included):
     "mode": "css",
     "css": "border: 4px solid #e9a24b; border-radius: 16px; padding: 10px;",
     "slice": 22,
-    "width": 18
+    "width": 18,
+    "pageCss": "--bg:#f2eee5;--fg:#1b1916;background:var(--bg);color:var(--fg);",
+    "caption": "Shot on the roof at 6am."
   }
 }
 ```
 
-- `mode`: `none`, `css`, or `image`.
+- `mode`: `none`, `css`, or `image` — the border around the media.
 - `css`: CSS **declarations only** (no selectors, braces, `@` rules, or `<`/`>`),
   applied to the preview `<figure>`. Up to 2000 characters.
 - `image`: upload artwork first with `POST /api/files/:id/frame` (PNG, WebP, or
@@ -273,10 +278,17 @@ page. It is off by default and editable at any time (existing uploads included):
   `border-image`, so corners keep their shape at any size.
 - `slice` (1–50 %) and `width` (1–200 px) control the border-image slicing and
   thickness.
+- `pageCss`: CSS declarations applied to `<body>` of the preview page — page
+  background, foreground, typography, and the theme variables `--bg`, `--fg`,
+  `--muted`, `--card`, `--line`, `--primary`. Up to 1200 characters.
+- `caption`: plain-text description (up to 500 characters), HTML-escaped and
+  rendered under the media with newlines preserved.
 
-Serialized files include `frame: null` when the feature is unused, otherwise
-`{ mode, css, slice, width, imageUrl }`. The border image is served publicly next
-to its file at `/fr/:name` so shared preview links render it without a session.
+Serialized files include `frame: null` when nothing is customized, otherwise
+`{ mode, css, slice, width, imageUrl, pageCss, caption }` where `mode` can be
+`null` if only the page style or description is set. Border artwork is served
+publicly next to its file at `/fr/:name` so shared preview links render it
+without a session.
 
 ## Files
 

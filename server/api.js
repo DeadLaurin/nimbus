@@ -487,6 +487,8 @@ apiRouter.patch('/files/:id', requireAuth, (req, res) => {
     else if (frame.mode === 'none') patch.frame_css = null;
     patch.frame_slice = frame.slice;
     patch.frame_width = frame.width;
+    patch.page_css = frame.pageCss || null;
+    patch.page_caption = frame.caption || null;
   }
   if (!Object.keys(patch).length) {
     res.json({ file: serializeFile(req, row) });

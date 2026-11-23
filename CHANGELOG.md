@@ -3,6 +3,24 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] - 2026-11-15
+
+### Added
+
+- **Customizable preview pages**, not just borders. Alongside the frame, a file can
+  now set a **description** (plain text, shown under the media) and **page
+  styling** with CSS declarations applied to the preview page body — background,
+  text colour, and the `--bg`/`--fg`/`--muted`/`--card`/`--line` theme variables.
+- Built-in page presets (**Light**, **Paper**, **Midnight**, **Sunset**) next to
+  the existing border presets, so a preview can change mood without writing CSS.
+- Page styling and descriptions are also exposed through the API (`pageCss`,
+  `caption` inside the `frame` payload) and included in the serialized file.
+
+### Changed
+
+- The preview page renders the description below images, video, audio, documents,
+  and PDFs; PDF pages keep their embedded viewer and gain the same page styling.
+
 ## [1.6.0] - 2026-11-15
 
 ### Added

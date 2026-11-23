@@ -34,6 +34,26 @@ import {
 } from '../lib/utils';
 import { Badge, Button, buttonStyles, CopyButton, Input, Label, Modal, Segmented, Select, Switch, Textarea, useToast } from './ui';
 
+const PAGE_PRESETS = [
+  { label: 'Default', css: '' },
+  {
+    label: 'Light',
+    css: '--bg:#f2eee5;--fg:#1b1916;--muted:#5b554c;--card:#ffffff;--line:#d6cec0;background:var(--bg);color:var(--fg);',
+  },
+  {
+    label: 'Paper',
+    css: '--bg:#f7f4ee;--fg:#2a2620;--muted:#6b645a;--card:#fffdf8;--line:#ded6c8;background:radial-gradient(700px 500px at 80% -10%, #efe6d6, transparent 60%), var(--bg);color:var(--fg);',
+  },
+  {
+    label: 'Midnight',
+    css: '--bg:#0b0d16;--fg:#e8ecf8;--muted:#93a0bd;--card:#141a2b;--line:#26314a;background:radial-gradient(900px 620px at 22% -10%, #1d2440, #0b0d16);color:var(--fg);',
+  },
+  {
+    label: 'Sunset',
+    css: '--bg:#2b1436;--fg:#fff7ef;--muted:#e7c9c2;--card:#3a1b45;--line:#5d3157;background:linear-gradient(140deg, #2b1436, #6d2b3c 55%, #d97742);color:var(--fg);',
+  },
+];
+
 const FRAME_PRESETS = [
   { label: 'Thin', css: 'border: 2px solid rgba(255,255,255,0.18); border-radius: 10px;' },
   { label: 'Card', css: 'padding: 14px; background: #ffffff; border-radius: 18px; box-shadow: 0 24px 60px rgba(0,0,0,0.45);' },
@@ -73,6 +93,8 @@ export function FileDetail({
   const [editFrameSlice, setEditFrameSlice] = useState('22');
   const [editFrameWidth, setEditFrameWidth] = useState('18');
   const [editFrameFile, setEditFrameFile] = useState<File | null>(null);
+  const [editCaption, setEditCaption] = useState('');
+  const [editPageCss, setEditPageCss] = useState('');
   const [frameBusy, setFrameBusy] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState('');
@@ -121,6 +143,8 @@ export function FileDetail({
     setEditFrameSlice(String(file.frame?.slice ?? 22));
     setEditFrameWidth(String(file.frame?.width ?? 18));
     setEditFrameFile(null);
+    setEditCaption(file.frame?.caption || '');
+    setEditPageCss(file.frame?.pageCss || '');
     setEditError('');
     setEditOpen(true);
   }
@@ -139,22 +163,23 @@ export function FileDetail({
       if (editRemovePassword) body.password = '';
       else if (editPassword) body.password = editPassword;
       if (isOwner) body.folderId = editFolder;
-      if (supportsFrame) {
-        if (editFrameMode === 'image' && !file.frame?.imageUrl && !editFrameFile) {
-          setEditError('Choose a border image before saving.');
-          setEditBusy(false);
-          return;
-        }
-        body.frame = {
-          // Empty custom CSS would save as an invisible frame; treat it as off.
-          mode: editFrameMode === 'css' && !editFrameCss.trim() ? 'none' : editFrameMode,
-          css: editFrameCss,
-          slice: Number(editFrameSlice) || 22,
-          width: Number(editFrameWidth) || 18,
-        };
+      const frameMode = supportsFrame ? editFrameMode : 'none';
+      if (frameMode === 'image' && !file.frame?.imageUrl && !editFrameFile) {
+        setEditError('Choose a border image before saving.');
+        setEditBusy(false);
+        return;
       }
+      body.frame = {
+        // Empty custom CSS would save as an invisible frame; treat it as off.
+        mode: frameMode === 'css' && !editFrameCss.trim() ? 'none' : frameMode,
+        css: supportsFrame ? editFrameCss : '',
+        slice: Number(editFrameSlice) || 22,
+        width: Number(editFrameWidth) || 18,
+        pageCss: editPageCss,
+        caption: editCaption,
+      };
       let next: FileItem;
-      if (supportsFrame && editFrameMode === 'image' && editFrameFile) {
+      if (frameMode === 'image' && editFrameFile) {
         const form = new FormData();
         form.append('file', editFrameFile);
         const uploaded = await api.postForm<{ file: FileItem }>(`/api/files/${file.id}/frame`, form);
@@ -535,8 +560,14 @@ export function FileDetail({
                 {file.frame ? (
                   <DetailRow
                     icon={Frame}
-                    label="Preview frame"
-                    value={file.frame.mode === 'image' ? 'Border image' : 'Custom CSS'}
+                    label="Preview page"
+                    value={
+                      file.frame.mode === 'image'
+                        ? 'Border image'
+                        : file.frame.mode === 'css'
+                          ? 'Custom border'
+                          : 'Customized'
+                    }
                   />
                 ) : null}
                 <DetailRow icon={FileImage} label="Stored as" value={file.name} mono />
@@ -648,13 +679,58 @@ export function FileDetail({
             <Switch checked={editRemovePassword} onCheckedChange={setEditRemovePassword} label="Remove password" />
           </label>
         ) : null}
-        {supportsFrame ? (
+        {file ? (
           <div className="rounded-xl border border-border/40 bg-input/15 p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <Label className="mb-0">Preview frame</Label>
+              <Label className="mb-0">Preview page</Label>
               <span className="text-2xs text-muted-foreground">Optional</span>
             </div>
-            <Segmented
+            <div className="space-y-2">
+              <div>
+                <Label htmlFor="edit-caption" hint={`${editCaption.length}/500`}>Description</Label>
+                <Textarea
+                  id="edit-caption"
+                  value={editCaption}
+                  onChange={(event) => setEditCaption(event.target.value)}
+                  rows={3}
+                  maxLength={500}
+                  className="min-h-16"
+                  placeholder="A note shown under the file on its preview page."
+                />
+              </div>
+              <div>
+                <Label hint="optional">Page style</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {PAGE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => setEditPageCss(preset.css)}
+                      className="rounded-full border border-border/50 bg-background/40 px-2.5 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <Textarea
+                  value={editPageCss}
+                  onChange={(event) => setEditPageCss(event.target.value)}
+                  rows={2}
+                  className="mt-2 min-h-12 font-mono text-[11px]"
+                  placeholder="--bg:#0b0d16; background: linear-gradient(...); color: #e8ecf8;"
+                  aria-label="Custom page CSS"
+                />
+                <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
+                  Declarations applied to the preview page body. The theme variables <code>--bg</code>,{' '}
+                  <code>--fg</code>, <code>--muted</code>, <code>--card</code> and <code>--line</code> are
+                  respected.
+                </p>
+              </div>
+              <div className="border-t border-border/40 pt-2.5">
+                <Label className="mb-1.5">Border</Label>
+                {supportsFrame ? (
+                  <>
+                    <Segmented
               value={editFrameMode}
               onChange={(value) => setEditFrameMode(value as 'none' | 'css' | 'image')}
               options={[
@@ -747,6 +823,14 @@ export function FileDetail({
                 ) : null}
               </div>
             ) : null}
+                  </>
+                ) : (
+                  <p className="text-2xs leading-relaxed text-muted-foreground">
+                    Borders apply to images and videos.
+                  </p>
+                )}
+              </div>
+            </div>
           </div>
         ) : null}
         {editError ? <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{editError}</p> : null}

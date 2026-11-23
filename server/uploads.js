@@ -1353,9 +1353,12 @@ fileRouter.get('/p/:name', (req, res) => {
     : null;
   // Optional per-file preview frame (ShareX-style border).
   const frameCss = framePreviewCss(file);
+  const pageCss = String(file.page_css || '').trim();
+  const caption = String(file.page_caption || '').trim();
+  const note = caption ? `<p class="note">${escapeHtml(caption)}</p>` : '';
   const figure = isPdf
     ? null
-    : `<figure${frameCss ? ' class="framed"' : ''}>${media}<figcaption><strong>${name}</strong><span>${escapeHtml(formatBytes(file.size))}${file.views ? ` · ${file.views} views` : ''}</span></figcaption></figure>`;
+    : `<figure${frameCss ? ' class="framed"' : ''}>${media}<figcaption><strong>${name}</strong><span>${escapeHtml(formatBytes(file.size))}${file.views ? ` · ${file.views} views` : ''}</span></figcaption></figure>${note}`;
   const siteName = escapeHtml(getSetting('site_name', 'Nimbus'));
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; media-src 'self'; frame-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'");
@@ -1378,7 +1381,7 @@ body:before{content:"";position:fixed;inset:0;pointer-events:none;background-ima
 main{width:min(1080px,100%);margin:0 auto;padding:22px 16px 60px}figure{margin:0;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 78%,transparent);overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.32);backdrop-filter:blur(10px)}
 img,video{display:block;width:100%;max-height:76dvh;object-fit:contain;background:oklch(0.07 0.01 260)}audio{width:calc(100% - 32px);margin:32px 16px}
 .document{display:grid;place-items:center;min-height:340px;gap:12px;background:oklch(0.07 0.01 260);color:var(--muted);text-align:center;padding:28px}.document span{display:grid;place-items:center;width:84px;height:104px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--primary);font-weight:800;font-size:18px;letter-spacing:.08em}.document p{max-width:90%;overflow-wrap:anywhere;color:var(--fg);font-weight:550}
-figcaption{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 16px;border-top:1px solid color-mix(in oklch,var(--line) 45%,transparent);font-size:12px;color:var(--muted)}figcaption strong{color:var(--fg);font-weight:600;overflow-wrap:anywhere}${frameCss ? `.framed{${frameCss}}` : ''}
+figcaption{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 16px;border-top:1px solid color-mix(in oklch,var(--line) 45%,transparent);font-size:12px;color:var(--muted)}figcaption strong{color:var(--fg);font-weight:600;overflow-wrap:anywhere}.note{margin:14px auto 0;max-width:70ch;padding:0 4px;text-align:center;white-space:pre-line;color:var(--muted);font-size:13px;line-height:1.65}${frameCss ? `.framed{${frameCss}}` : ''}${pageCss ? `body{${pageCss}}` : ''}
 .pdf{overflow:hidden;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 78%,transparent);box-shadow:0 28px 80px rgba(0,0,0,.32);backdrop-filter:blur(10px)}
 .pdf-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid color-mix(in oklch,var(--line) 55%,transparent);background:linear-gradient(90deg,color-mix(in oklch,var(--primary) 7%,transparent),transparent 55%)}
 .pdf-chip{display:inline-grid;place-items:center;min-width:42px;height:32px;padding:0 9px;border-radius:9px;border:1px solid color-mix(in oklch,var(--primary) 35%,var(--line));background:color-mix(in oklch,var(--primary) 14%,transparent);color:var(--primary);font-size:10px;font-weight:800;letter-spacing:.12em}
@@ -1391,7 +1394,7 @@ figcaption{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;pa
 @media(max-width:600px){.bar{padding:9px 10px}.brand-sub{display:none}.brand svg{width:28px;height:28px}main{padding:10px 8px 32px}figure{border-radius:14px}.btn{padding:6px 8px;font-size:11px}}
 </style></head>
 <body><header class="bar"><a class="brand" href="/" title="Open ${siteName}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#e9a24b"/><g transform="translate(14 14) scale(1.5)" fill="none" stroke="#1b140b" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/></g></svg><div><span class="brand-name">${siteName}</span><span class="brand-sub">File preview</span></div></a><div class="actions"><a class="btn" href="${raw}">Raw file</a><a class="btn primary" href="${raw}" download>Download</a></div></header>
-<main>${pdfViewer || figure}</main></body></html>`);
+<main>${pdfViewer ? `${pdfViewer}${note}` : figure}</main></body></html>`);
 });
 
 fileRouter.get('/u/:name', (req, res, next) => serveStoredFile(req, res, next));

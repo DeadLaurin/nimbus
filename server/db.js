@@ -336,6 +336,8 @@ if (tableExists('files')) {
   ensureColumn('files', 'frame_image TEXT');
   ensureColumn('files', 'frame_slice INTEGER NOT NULL DEFAULT 22');
   ensureColumn('files', 'frame_width INTEGER NOT NULL DEFAULT 18');
+  ensureColumn('files', 'page_css TEXT');
+  ensureColumn('files', 'page_caption TEXT');
   db.exec(
     'CREATE INDEX IF NOT EXISTS idx_files_quarantined ON files(quarantined, quarantined_at DESC)',
   );

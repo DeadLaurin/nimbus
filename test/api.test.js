@@ -1440,6 +1440,25 @@ test('preview frames are optional and editable per file', async () => {
   assert.equal(rejected.response.status, 400);
   assert.match(rejected.body.error, /declarations only/);
 
+  const pageFrame = await json(`/api/files/${file.id}`, {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({
+      frame: {
+        mode: 'css',
+        css: 'border: 2px solid #fff;',
+        pageCss: '--bg:#f2eee5;background:var(--bg);color:#1b1916;',
+        caption: 'Shot from the roof <script>alert(1)</script>',
+      },
+    }),
+  });
+  assert.equal(pageFrame.response.status, 200);
+  const pageHtml = await (await api(previewPath)).text();
+  assert.match(pageHtml, /body\{--bg:#f2eee5;background:var\(--bg\);color:#1b1916;\}/);
+  assert.match(pageHtml, /class="note"/);
+  assert.match(pageHtml, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(pageHtml, /<script>alert/);
+
   const frameForm = new FormData();
   frameForm.append('file', new Blob([png], { type: 'image/png' }), 'border.png');
   const imaged = await json(`/api/files/${file.id}/frame`, {
@@ -1460,9 +1479,18 @@ test('preview frames are optional and editable per file', async () => {
     headers: { cookie: adminCookie },
   });
   assert.equal(cleared.response.status, 200);
-  assert.equal(cleared.body.file.frame, null);
+  assert.equal(cleared.body.file.frame.mode, null);
+  assert.equal(cleared.body.file.frame.caption, 'Shot from the roof <script>alert(1)</script>');
   const afterClear = await (await api(previewPath)).text();
   assert.doesNotMatch(afterClear, /class="framed"/);
+
+  const reset = await json(`/api/files/${file.id}`, {
+    method: 'PATCH',
+    headers: auth(adminCookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ frame: { mode: 'none', pageCss: '', caption: '' } }),
+  });
+  assert.equal(reset.response.status, 200);
+  assert.equal(reset.body.file.frame, null);
 });
 
 test('search engines and AI agents are told not to crawl', async () => {
