@@ -1428,6 +1428,7 @@ test('preview frames are optional and editable per file', async () => {
   });
   assert.equal(cssFrame.response.status, 200);
   assert.equal(cssFrame.body.file.frame.mode, 'css');
+  assert.match(cssFrame.body.file.previewUrl, /\?f=[0-9a-f]{8}$/);
   const framed = await (await api(previewPath)).text();
   assert.match(framed, /class="framed"/);
   assert.match(framed, /border: 4px solid #e9a24b/);
@@ -1493,6 +1494,7 @@ test('preview frames are optional and editable per file', async () => {
   });
   assert.equal(reset.response.status, 200);
   assert.equal(reset.body.file.frame, null);
+  assert.doesNotMatch(reset.body.file.previewUrl, /\?f=/);
 });
 
 test('search engines and AI agents are told not to crawl', async () => {

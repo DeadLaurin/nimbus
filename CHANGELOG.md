@@ -3,6 +3,16 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.7.3] - 2026-11-21
+
+### Fixed
+
+- **Preview links reflect edits immediately.** When a file has a customized
+  preview, its `previewUrl` now carries a short `?f=...` token derived from the
+  border/page/description settings. Editing the design produces a new URL, so it
+  bypasses any stale proxy or CDN cache entry automatically. Files without
+  customization keep their plain `/p/:name` link.
+
 ## [1.7.2] - 2026-11-21
 
 ### Fixed

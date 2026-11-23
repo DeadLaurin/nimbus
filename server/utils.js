@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { absoluteUrl } from './site.js';
 import { getSetting, getUserPreferences } from './db.js';
@@ -150,6 +151,25 @@ export function serializeFile(req, file, extra = {}) {
     ? `/u/${encodeURIComponent(file.name.replace(/\.[^.]+$/, ''))}`
     : filePathUrl(file);
   const thumb = thumbnailUrl(file);
+  const frame = frameForFile(file);
+  // A per-customization token keeps preview URLs out of any stale CDN cache.
+  const frameToken = frame
+    ? crypto
+        .createHash('sha1')
+        .update(
+          JSON.stringify([
+            frame.mode,
+            frame.css,
+            frame.slice,
+            frame.width,
+            frame.imageUrl,
+            frame.pageCss,
+            frame.caption,
+          ]),
+        )
+        .digest('hex')
+        .slice(0, 8)
+    : null;
   const rawUrl = extra.domain ? `${extra.domain}${pathname}` : absoluteUrl(req, pathname);
   const previewPath = `/p/${encodeURIComponent(file.name)}`;
   const previewEnabled = getSetting('preview_pages', '1') !== '0';
@@ -158,9 +178,9 @@ export function serializeFile(req, file, extra = {}) {
     : null;
   const preferPreview = prefs?.default_link_mode === 'preview';
   const previewUrl = previewEnabled
-    ? extra.domain
-      ? `${extra.domain}${previewPath}`
-      : absoluteUrl(req, previewPath)
+    ? `${
+        extra.domain ? `${extra.domain}${previewPath}` : absoluteUrl(req, previewPath)
+      }${frameToken ? `?f=${frameToken}` : ''}`
     : null;
   return {
     id: file.id,
@@ -195,7 +215,7 @@ export function serializeFile(req, file, extra = {}) {
     quarantineReason: req.user?.role === 'admin' ? file.quarantine_reason || null : undefined,
     folderId: file.folder_id || null,
     folderName: file.folder_name || null,
-    frame: frameForFile(file),
+    frame,
   };
 }
 
