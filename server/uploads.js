@@ -970,6 +970,15 @@ function escapeHtml(value) {
 // "[email protected]" (its decoder script is blocked by our CSP). These pages opt
 // out with <!--email_off-->, and visible text also encodes "@" so the pattern
 // never appears in the first place.
+// HTML pages can change per edit. Cloudflare's "Cache Everything" rules ignore
+// origin Cache-Control, but they honour these CDN directives, so previews stay
+// fresh right after a frame or page-style change.
+function disableEdgeCache(res) {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.setHeader('CDN-Cache-Control', 'no-store');
+  res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
+}
+
 function escapeHtmlNoEmail(value) {
   return escapeHtml(value).replaceAll('@', '&#64;');
 }
@@ -1281,7 +1290,7 @@ fileRouter.get('/f/:id', (req, res) => {
     })
     .join('');
   const totalBytes = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
-  res.setHeader('Cache-Control', 'no-store');
+  disableEdgeCache(res);
   res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'");
   res.type('html').send(`<!doctype html>
 <html lang="en"><head><!--email_off--><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1368,7 +1377,7 @@ fileRouter.get('/p/:name', (req, res) => {
     ? null
     : `<figure${frameCss ? ' class="framed"' : ''}>${media}<figcaption><strong>${name}</strong><span>${escapeHtml(formatBytes(file.size))}${file.views ? ` · ${file.views} views` : ''}</span></figcaption></figure>${note}`;
   const siteName = escapeHtml(getSetting('site_name', 'Nimbus'));
-  res.setHeader('Cache-Control', 'no-store');
+  disableEdgeCache(res);
   res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; media-src 'self'; frame-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'");
   res.type('html').send(`<!doctype html>
 <html lang="en"><head><!--email_off--><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

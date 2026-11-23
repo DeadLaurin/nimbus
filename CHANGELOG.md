@@ -3,6 +3,16 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.7.2] - 2026-11-21
+
+### Fixed
+
+- **Preview edits now show up immediately** behind Cloudflare. Zones with a
+  "Cache Everything" rule ignore origin `Cache-Control`, so preview and folder
+  pages could be served from the edge for minutes after a frame, description, or
+  page-style change. Those pages now send `Cloudflare-CDN-Cache-Control` /
+  `CDN-Cache-Control: no-store`, which the edge honours.
+
 ## [1.7.1] - 2026-11-21
 
 ### Fixed
