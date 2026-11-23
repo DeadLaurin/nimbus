@@ -146,7 +146,8 @@ export function FileDetail({
           return;
         }
         body.frame = {
-          mode: editFrameMode,
+          // Empty custom CSS would save as an invisible frame; treat it as off.
+          mode: editFrameMode === 'css' && !editFrameCss.trim() ? 'none' : editFrameMode,
           css: editFrameCss,
           slice: Number(editFrameSlice) || 22,
           width: Number(editFrameWidth) || 18,
