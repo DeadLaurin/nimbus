@@ -966,6 +966,14 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
+// Cloudflare's email obfuscation rewrites things like "shot@2x.png" into
+// "[email protected]" (its decoder script is blocked by our CSP). These pages opt
+// out with <!--email_off-->, and visible text also encodes "@" so the pattern
+// never appears in the first place.
+function escapeHtmlNoEmail(value) {
+  return escapeHtml(value).replaceAll('@', '&#64;');
+}
+
 function previewFontCss() {
   let css = '';
   try {
@@ -1259,7 +1267,7 @@ fileRouter.get('/f/:id', (req, res) => {
       : '';
   const cards = files
     .map((file) => {
-      const name = escapeHtml(file.original_name || file.name);
+      const name = escapeHtmlNoEmail(file.original_name || file.name);
       const href = previewEnabled ? `/p/${encodeURIComponent(file.name)}` : filePathUrl(file);
       const thumb = !file.protected && file.thumbnail ? `/t/${encodeURIComponent(file.name)}` : null;
       const kind = fileKind(file.mime, file.ext);
@@ -1276,8 +1284,8 @@ fileRouter.get('/f/:id', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'");
   res.type('html').send(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escapeHtml(folder.name)} · ${siteName}</title>
+<html lang="en"><head><!--email_off--><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtmlNoEmail(folder.name)} · ${siteName}</title>
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="theme-color" content="#101014">
 <style>
@@ -1326,7 +1334,7 @@ fileRouter.get('/p/:name', (req, res) => {
   }
   const rawPath = filePathUrl(file);
   const serialized = serializeFile(req, file);
-  const name = escapeHtml(file.original_name || file.name);
+  const name = escapeHtmlNoEmail(file.original_name || file.name);
   const raw = escapeHtml(rawPath);
   const thumb = serialized.thumbnailUrl ? escapeHtml(serialized.thumbnailUrl) : raw;
   const kind = fileKind(file.mime, file.ext);
@@ -1355,7 +1363,7 @@ fileRouter.get('/p/:name', (req, res) => {
   const frameCss = framePreviewCss(file);
   const pageCss = String(file.page_css || '').trim();
   const caption = String(file.page_caption || '').trim();
-  const note = caption ? `<p class="note">${escapeHtml(caption)}</p>` : '';
+  const note = caption ? `<p class="note">${escapeHtmlNoEmail(caption)}</p>` : '';
   const figure = isPdf
     ? null
     : `<figure${frameCss ? ' class="framed"' : ''}>${media}<figcaption><strong>${name}</strong><span>${escapeHtml(formatBytes(file.size))}${file.views ? ` · ${file.views} views` : ''}</span></figcaption></figure>${note}`;
@@ -1363,7 +1371,7 @@ fileRouter.get('/p/:name', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; media-src 'self'; frame-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'");
   res.type('html').send(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><!--email_off--><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <title>${name} · ${siteName}</title>
 <meta property="og:title" content="${name}">

@@ -216,6 +216,12 @@ time. Custom CSS is restricted to declaration lists and the page CSP still block
 external resources, so a preview can be restyled but not turned into a different
 site.
 
+Cloudflare's **Email Address Obfuscation** rewrites address-like text such as
+`shot@2x.png` into `[email protected]`. Nimbus preview and folder pages opt out of
+it (`<!--email_off-->`) and encode `@` in rendered names and descriptions, so no
+zone setting change is needed. If a custom host or another proxy rewrites text,
+that layer needs the same exemption.
+
 The admin setting **Use embedded file preview pages** is enabled by default. When
 disabled, `/p/:name` redirects to `/u/:name`, file cards and post-upload copy use
 the raw URL, and the file detail dialog continues to expose whichever links are

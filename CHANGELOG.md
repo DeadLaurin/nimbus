@@ -3,6 +3,27 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.7.1] - 2026-11-21
+
+### Fixed
+
+- **Cloudflare email obfuscation** no longer mangles preview pages: a file named
+  `CleanShot ...@2x.png` (or a description containing `@`) used to render as
+  `[email protected]` because Cloudflare rewrites address-like text and its
+  decoder script is blocked by the preview page CSP. Public preview and folder
+  pages now opt out with `<!--email_off-->` **and** encode `@` in rendered text, so
+  the original characters survive regardless of zone settings.
+- Preview customization (border, page style, description) now updates in the
+  editor itself via a live preview panel, instead of only being visible after
+  saving and reopening the preview.
+
+### Changed
+
+- The file editor is no longer one cramped column. It is a two-column dialog with
+  separated **File**, **Access & sharing**, and **Preview page** sections, a
+  reset action, and a sticky **Live preview** pane that mirrors the border, page
+  styling, and description as you type (invalid CSS is flagged and not applied).
+
 ## [1.7.0] - 2026-11-15
 
 ### Added

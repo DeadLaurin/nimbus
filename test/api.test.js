@@ -1448,7 +1448,7 @@ test('preview frames are optional and editable per file', async () => {
         mode: 'css',
         css: 'border: 2px solid #fff;',
         pageCss: '--bg:#f2eee5;background:var(--bg);color:#1b1916;',
-        caption: 'Shot from the roof <script>alert(1)</script>',
+        caption: 'Shot from the roof <script>alert(1)</script> file@2x.png',
       },
     }),
   });
@@ -1457,6 +1457,8 @@ test('preview frames are optional and editable per file', async () => {
   assert.match(pageHtml, /body\{--bg:#f2eee5;background:var\(--bg\);color:#1b1916;\}/);
   assert.match(pageHtml, /class="note"/);
   assert.match(pageHtml, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(pageHtml, /file&#64;2x\.png/);
+  assert.match(pageHtml, /<!--email_off-->/);
   assert.doesNotMatch(pageHtml, /<script>alert/);
 
   const frameForm = new FormData();
@@ -1480,7 +1482,7 @@ test('preview frames are optional and editable per file', async () => {
   });
   assert.equal(cleared.response.status, 200);
   assert.equal(cleared.body.file.frame.mode, null);
-  assert.equal(cleared.body.file.frame.caption, 'Shot from the roof <script>alert(1)</script>');
+  assert.equal(cleared.body.file.frame.caption, 'Shot from the roof <script>alert(1)</script> file@2x.png');
   const afterClear = await (await api(previewPath)).text();
   assert.doesNotMatch(afterClear, /class="framed"/);
 

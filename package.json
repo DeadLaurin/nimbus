@@ -1,6 +1,6 @@
 {
   "name": "nimbus",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "private": true,
   "type": "module",
   "description": "A self-hosted screenshot and file sharing server with a ShareX-compatible API.",

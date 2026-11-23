@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   CalendarClock,
   Check,
@@ -119,6 +119,37 @@ export function FileDetail({
   const frameWrapperStyle: CSSProperties | undefined = frame
     ? { ...frameImageStyle, contain: 'layout paint', maxWidth: '100%' }
     : undefined;
+
+  // Draft state for the live preview in the edit dialog.
+  const [draftFrameUrl, setDraftFrameUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!editFrameFile) {
+      setDraftFrameUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(editFrameFile);
+    setDraftFrameUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [editFrameFile]);
+
+  // Never inject unsaved CSS that the server would reject.
+  const unsafeCss = /[{}<>@`]/;
+  const pageCssRejected = Boolean(editPageCss.trim()) && unsafeCss.test(editPageCss);
+  const frameCssRejected = Boolean(editFrameCss.trim()) && unsafeCss.test(editFrameCss);
+  const draftPageCss = pageCssRejected ? '' : editPageCss.trim();
+  const draftFrameCss = frameCssRejected ? '' : editFrameCss.trim();
+  const draftBorderUrl = draftFrameUrl || file?.frame?.imageUrl || null;
+  const draftBorderWidth = Number(editFrameWidth) || 18;
+  const draftBorderSlice = Number(editFrameSlice) || 22;
+  const draftBorderStyle: CSSProperties | undefined =
+    editFrameMode === 'image' && draftBorderUrl
+      ? {
+          borderWidth: `${draftBorderWidth}px`,
+          borderStyle: 'solid',
+          borderColor: 'transparent',
+          borderImage: `url("${draftBorderUrl}") ${draftBorderSlice}% / ${draftBorderWidth}px stretch`,
+        }
+      : undefined;
 
   useEffect(() => {
     setShortLink(null);
@@ -621,226 +652,318 @@ export function FileDetail({
     <Modal
       open={editOpen}
       onClose={() => setEditOpen(false)}
-      title="Edit file settings"
+      title="Edit file"
       description={file ? `${file.originalName} · changes apply immediately` : ''}
-      className="max-w-lg"
+      className="max-w-5xl"
+      bodyClassName="p-0"
     >
-      <form onSubmit={saveEdit} className="space-y-3">
-        <div>
-          <Label htmlFor="edit-original-name">Display / download name</Label>
-          <Input id="edit-original-name" value={editName} onChange={(event) => setEditName(event.target.value)} required />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <Label htmlFor="edit-expiry">Expiration</Label>
-            <Select id="edit-expiry" value={editExpiry} onChange={(event) => setEditExpiry(event.target.value)}>
-              <option value="keep">Keep current</option>
-              <option value="never">Never</option>
-              <option value="1h">1 hour</option>
-              <option value="1d">1 day</option>
-              <option value="7d">7 days</option>
-              <option value="30d">30 days</option>
-            </Select>
-          </div>
-          <div>
-            <Label htmlFor="edit-max-views" hint="0 = unlimited">Max views</Label>
-            <Input id="edit-max-views" type="number" min={0} value={editViews} onChange={(event) => setEditViews(event.target.value)} />
-          </div>
-        </div>
-        {isOwner ? (
-          <div>
-            <Label htmlFor="edit-folder">Folder</Label>
-            <Select id="edit-folder" value={editFolder} onChange={(event) => setEditFolder(event.target.value)}>
-              <option value="">No folder</option>
-              {folders.map((folder) => (
-                <option key={folder.id} value={folder.id}>{folder.name}</option>
-              ))}
-            </Select>
-          </div>
-        ) : null}
-        <div>
-          <Label htmlFor="edit-password" hint={file?.protected ? 'Currently protected' : 'Optional'}>
-            {file?.protected ? 'New password' : 'Password'}
-          </Label>
-          <Input
-            id="edit-password"
-            type="password"
-            autoComplete="new-password"
-            minLength={8}
-            value={editPassword}
-            onChange={(event) => setEditPassword(event.target.value)}
-            placeholder={file?.protected ? 'Leave blank to keep current' : 'Optional password'}
-            disabled={editRemovePassword}
-          />
-        </div>
-        {file?.protected ? (
-          <label className="flex items-center justify-between gap-3 rounded-lg border border-border/40 bg-input/20 px-3 py-2.5">
-            <span className="text-xs font-medium">Remove password protection</span>
-            <Switch checked={editRemovePassword} onCheckedChange={setEditRemovePassword} label="Remove password" />
-          </label>
-        ) : null}
-        {file ? (
-          <div className="rounded-xl border border-border/40 bg-input/15 p-3">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <Label className="mb-0">Preview page</Label>
-              <span className="text-2xs text-muted-foreground">Optional</span>
+      <form onSubmit={saveEdit} className="grid lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="space-y-6 p-5">
+          <EditSection title="File" description="Name shown on previews and downloads.">
+            <div>
+              <Label htmlFor="edit-original-name">Display / download name</Label>
+              <Input id="edit-original-name" value={editName} onChange={(event) => setEditName(event.target.value)} required />
             </div>
-            <div className="space-y-2">
+            {isOwner ? (
               <div>
-                <Label htmlFor="edit-caption" hint={`${editCaption.length}/500`}>Description</Label>
-                <Textarea
-                  id="edit-caption"
-                  value={editCaption}
-                  onChange={(event) => setEditCaption(event.target.value)}
-                  rows={3}
-                  maxLength={500}
-                  className="min-h-16"
-                  placeholder="A note shown under the file on its preview page."
-                />
+                <Label htmlFor="edit-folder">Folder</Label>
+                <Select id="edit-folder" value={editFolder} onChange={(event) => setEditFolder(event.target.value)}>
+                  <option value="">No folder</option>
+                  {folders.map((folder) => (
+                    <option key={folder.id} value={folder.id}>{folder.name}</option>
+                  ))}
+                </Select>
+              </div>
+            ) : null}
+          </EditSection>
+
+          <EditSection title="Access & sharing" description="How long the link lives and who can open it.">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="edit-expiry">Expiration</Label>
+                <Select id="edit-expiry" value={editExpiry} onChange={(event) => setEditExpiry(event.target.value)}>
+                  <option value="keep">Keep current</option>
+                  <option value="never">Never</option>
+                  <option value="1h">1 hour</option>
+                  <option value="1d">1 day</option>
+                  <option value="7d">7 days</option>
+                  <option value="30d">30 days</option>
+                </Select>
               </div>
               <div>
-                <Label hint="optional">Page style</Label>
-                <div className="flex flex-wrap gap-1.5">
-                  {PAGE_PRESETS.map((preset) => (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() => setEditPageCss(preset.css)}
-                      className="rounded-full border border-border/50 bg-background/40 px-2.5 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
+                <Label htmlFor="edit-max-views" hint="0 = unlimited">Max views</Label>
+                <Input id="edit-max-views" type="number" min={0} value={editViews} onChange={(event) => setEditViews(event.target.value)} />
+              </div>
+            </div>
+            <div>
+              <Label htmlFor="edit-password" hint={file?.protected ? 'Currently protected' : 'Optional'}>
+                {file?.protected ? 'New password' : 'Password'}
+              </Label>
+              <Input
+                id="edit-password"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                value={editPassword}
+                onChange={(event) => setEditPassword(event.target.value)}
+                placeholder={file?.protected ? 'Leave blank to keep current' : 'Optional password'}
+                disabled={editRemovePassword}
+              />
+            </div>
+            {file?.protected ? (
+              <label className="flex items-center justify-between gap-3 rounded-lg border border-border/40 bg-input/20 px-3 py-2.5">
+                <span className="text-xs font-medium">Remove password protection</span>
+                <Switch checked={editRemovePassword} onCheckedChange={setEditRemovePassword} label="Remove password" />
+              </label>
+            ) : null}
+          </EditSection>
+
+          <EditSection
+            title="Preview page"
+            description="Customize what visitors see at the preview link."
+            action={
+              file?.frame || editCaption || editPageCss ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setEditCaption('');
+                    setEditPageCss('');
+                    setEditFrameMode('none');
+                    setEditFrameCss('');
+                    setEditFrameFile(null);
+                  }}
+                >
+                  Reset
+                </Button>
+              ) : null
+            }
+          >
+            <div>
+              <Label htmlFor="edit-caption" hint={`${editCaption.length}/500`}>Description</Label>
+              <Textarea
+                id="edit-caption"
+                value={editCaption}
+                onChange={(event) => setEditCaption(event.target.value)}
+                rows={3}
+                maxLength={500}
+                className="min-h-16"
+                placeholder="A note shown under the file on its preview page."
+              />
+            </div>
+
+            <div className="rounded-xl border border-border/40 bg-input/15 p-3">
+              <Label hint="optional">Page style</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {PAGE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setEditPageCss(preset.css)}
+                    className={cn(
+                      'rounded-full border px-2.5 py-1 text-2xs font-medium transition-colors',
+                      editPageCss === preset.css
+                        ? 'border-primary/40 bg-primary/15 text-primary'
+                        : 'border-border/50 bg-background/40 text-muted-foreground hover:border-primary/40 hover:text-foreground',
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <Textarea
+                value={editPageCss}
+                onChange={(event) => setEditPageCss(event.target.value)}
+                rows={2}
+                className="mt-2 min-h-12 font-mono text-[11px]"
+                placeholder="--bg:#0b0d16; background: linear-gradient(...); color: #e8ecf8;"
+                aria-label="Custom page CSS"
+              />
+              <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
+                Declarations for the page body. Theme variables <code>--bg</code>, <code>--fg</code>,{' '}
+                <code>--muted</code>, <code>--card</code> and <code>--line</code> are respected.
+              </p>
+              {pageCssRejected ? (
+                <p className="mt-1 text-2xs text-warning">Braces, selectors, @-rules and angle brackets are not allowed.</p>
+              ) : null}
+            </div>
+
+            <div className="rounded-xl border border-border/40 bg-input/15 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="mb-0">Border</Label>
+                {!supportsFrame ? <span className="text-2xs text-muted-foreground">Images & video</span> : null}
+              </div>
+              {supportsFrame ? (
+                <div className="mt-2 space-y-2">
+                  <Segmented
+                    value={editFrameMode}
+                    onChange={(value) => setEditFrameMode(value as 'none' | 'css' | 'image')}
+                    options={[
+                      { value: 'none', label: 'None' },
+                      { value: 'css', label: 'Custom CSS' },
+                      { value: 'image', label: 'Border image' },
+                    ]}
+                  />
+                  {editFrameMode === 'css' ? (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        {FRAME_PRESETS.map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => setEditFrameCss(preset.css)}
+                            className={cn(
+                              'rounded-full border px-2.5 py-1 text-2xs font-medium transition-colors',
+                              editFrameCss === preset.css
+                                ? 'border-primary/40 bg-primary/15 text-primary'
+                                : 'border-border/50 bg-background/40 text-muted-foreground hover:border-primary/40 hover:text-foreground',
+                            )}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                      <Textarea
+                        value={editFrameCss}
+                        onChange={(event) => setEditFrameCss(event.target.value)}
+                        rows={3}
+                        className="min-h-16 font-mono text-[11px]"
+                        placeholder="border: 2px solid #e9a24b; border-radius: 16px; padding: 10px;"
+                        aria-label="Custom frame CSS"
+                      />
+                      {frameCssRejected ? (
+                        <p className="text-2xs text-warning">Braces, selectors, @-rules and angle brackets are not allowed.</p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {editFrameMode === 'image' ? (
+                    <div className="space-y-2">
+                      <input
+                        type="file"
+                        accept="image/png,image/webp,image/jpeg"
+                        onChange={(event) => setEditFrameFile(event.target.files?.[0] || null)}
+                        className="block w-full cursor-pointer rounded-lg border border-border/50 bg-background/40 px-2.5 py-2 text-2xs text-muted-foreground file:mr-2 file:rounded-md file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-2xs file:font-medium file:text-foreground"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <Label htmlFor="edit-frame-slice" hint="%">Corner slice</Label>
+                          <Input
+                            id="edit-frame-slice"
+                            type="number"
+                            min={1}
+                            max={50}
+                            value={editFrameSlice}
+                            onChange={(event) => setEditFrameSlice(event.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="edit-frame-width" hint="px">Border width</Label>
+                          <Input
+                            id="edit-frame-width"
+                            type="number"
+                            min={1}
+                            max={200}
+                            value={editFrameWidth}
+                            onChange={(event) => setEditFrameWidth(event.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <p className="text-2xs leading-relaxed text-muted-foreground">
+                        PNG or WebP with transparency works best. Corners are sliced so the frame keeps its shape.
+                      </p>
+                      {file?.frame?.imageUrl ? (
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-border/40 bg-background/30 px-2.5 py-2">
+                          <span className="truncate text-2xs text-muted-foreground">Current border image is set</span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            onClick={() => void removeFrameImage()}
+                            disabled={frameBusy}
+                          >
+                            Remove
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
-                <Textarea
-                  value={editPageCss}
-                  onChange={(event) => setEditPageCss(event.target.value)}
-                  rows={2}
-                  className="mt-2 min-h-12 font-mono text-[11px]"
-                  placeholder="--bg:#0b0d16; background: linear-gradient(...); color: #e8ecf8;"
-                  aria-label="Custom page CSS"
-                />
+              ) : (
                 <p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
-                  Declarations applied to the preview page body. The theme variables <code>--bg</code>,{' '}
-                  <code>--fg</code>, <code>--muted</code>, <code>--card</code> and <code>--line</code> are
-                  respected.
+                  Borders are available for images and videos. Descriptions and page styling apply to every file.
                 </p>
-              </div>
-              <div className="border-t border-border/40 pt-2.5">
-                <Label className="mb-1.5">Border</Label>
-                {supportsFrame ? (
-                  <>
-                    <Segmented
-              value={editFrameMode}
-              onChange={(value) => setEditFrameMode(value as 'none' | 'css' | 'image')}
-              options={[
-                { value: 'none', label: 'None' },
-                { value: 'css', label: 'Custom CSS' },
-                { value: 'image', label: 'Border image' },
-              ]}
-            />
-            {editFrameMode === 'css' ? (
-              <div className="mt-2 space-y-2">
-                <div className="flex flex-wrap gap-1.5">
-                  {FRAME_PRESETS.map((preset) => (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() => setEditFrameCss(preset.css)}
-                      className="rounded-full border border-border/50 bg-background/40 px-2.5 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-                <Textarea
-                  value={editFrameCss}
-                  onChange={(event) => setEditFrameCss(event.target.value)}
-                  rows={3}
-                  className="min-h-16 font-mono text-[11px]"
-                  placeholder="border: 2px solid #e9a24b; border-radius: 16px; padding: 10px;"
-                  aria-label="Custom frame CSS"
-                />
-                <p className="text-2xs leading-relaxed text-muted-foreground">
-                  Declarations only — <code>border</code>, <code>border-radius</code>,{' '}
-                  <code>padding</code>, <code>background</code>, <code>box-shadow</code>. Applied to this
-                  file's preview page.
-                </p>
-              </div>
-            ) : null}
-            {editFrameMode === 'image' ? (
-              <div className="mt-2 space-y-2">
-                <input
-                  type="file"
-                  accept="image/png,image/webp,image/jpeg"
-                  onChange={(event) => setEditFrameFile(event.target.files?.[0] || null)}
-                  className="block w-full cursor-pointer rounded-lg border border-border/50 bg-background/40 px-2.5 py-2 text-2xs text-muted-foreground file:mr-2 file:rounded-md file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-2xs file:font-medium file:text-foreground"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <Label htmlFor="edit-frame-slice" hint="%">Corner slice</Label>
-                    <Input
-                      id="edit-frame-slice"
-                      type="number"
-                      min={1}
-                      max={50}
-                      value={editFrameSlice}
-                      onChange={(event) => setEditFrameSlice(event.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="edit-frame-width" hint="px">Border width</Label>
-                    <Input
-                      id="edit-frame-width"
-                      type="number"
-                      min={1}
-                      max={200}
-                      value={editFrameWidth}
-                      onChange={(event) => setEditFrameWidth(event.target.value)}
-                    />
-                  </div>
-                </div>
-                <p className="text-2xs leading-relaxed text-muted-foreground">
-                  PNG or WebP with transparency works best. The image is sliced at the corners so it
-                  keeps its shape at any size.
-                </p>
-                {file?.frame?.imageUrl ? (
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-border/40 bg-background/30 px-2.5 py-2">
-                    <span className="truncate text-2xs text-muted-foreground">
-                      Current border image is set
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      onClick={() => void removeFrameImage()}
-                      disabled={frameBusy}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-                  </>
-                ) : (
-                  <p className="text-2xs leading-relaxed text-muted-foreground">
-                    Borders apply to images and videos.
-                  </p>
-                )}
-              </div>
+              )}
             </div>
+          </EditSection>
+
+          {editError ? <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{editError}</p> : null}
+
+          <div className="flex justify-end gap-2 border-t border-border/40 pt-4">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setEditOpen(false)} disabled={editBusy}>Cancel</Button>
+            <Button type="submit" size="sm" disabled={editBusy}>
+              {editBusy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : null}
+              Save changes
+            </Button>
           </div>
-        ) : null}
-        {editError ? <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{editError}</p> : null}
-        <div className="flex justify-end gap-2 pt-1">
-          <Button type="button" variant="ghost" size="sm" onClick={() => setEditOpen(false)} disabled={editBusy}>Cancel</Button>
-          <Button type="submit" size="sm" disabled={editBusy}>
-            {editBusy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : null}
-            Save changes
-          </Button>
         </div>
+
+        <aside className="hidden border-t border-border/40 bg-background/30 lg:block lg:border-l lg:border-t-0">
+          <div className="sticky top-0 space-y-3 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="eyebrow">Live preview</span>
+              {file?.previewUrl ? (
+                <a
+                  href={file.previewUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-2xs font-medium text-primary hover:underline"
+                >
+                  <ExternalLink className="size-3" aria-hidden="true" />
+                  Open
+                </a>
+              ) : null}
+            </div>
+            {file ? (
+              <div className="overflow-hidden rounded-xl border border-border/50 bg-background p-4">
+                {draftPageCss ? <style>{`.pv-page{${draftPageCss}}`}</style> : null}
+                {editFrameMode === 'css' && draftFrameCss ? <style>{`.pv-frame{${draftFrameCss}}`}</style> : null}
+                <div className="pv-page rounded-lg bg-background p-2">
+                  <div
+                    className={cn('pv-frame mx-auto w-fit max-w-full', editFrameMode === 'image' && !draftBorderUrl ? 'opacity-40' : '')}
+                    style={draftBorderStyle}
+                  >
+                    {file.kind === 'image' ? (
+                      <img src={file.url} alt="" className="block max-h-56 w-auto max-w-full object-contain" />
+                    ) : file.kind === 'video' ? (
+                      <video
+                        src={file.url}
+                        poster={file.thumbnailUrl || undefined}
+                        muted
+                        playsInline
+                        className="block max-h-56 w-full rounded-md bg-black"
+                      />
+                    ) : (
+                      <div className="grid h-40 w-40 place-items-center rounded-md border border-border/40 bg-secondary/40 text-2xs uppercase tracking-wider text-muted-foreground">
+                        {kindLabel(file.kind)}
+                      </div>
+                    )}
+                  </div>
+                  {editCaption.trim() ? (
+                    <p className="mt-3 whitespace-pre-line text-center text-[11px] leading-relaxed text-muted-foreground">
+                      {editCaption}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+            <p className="text-2xs leading-relaxed text-muted-foreground">
+              Approximate preview. The saved page also includes the site header, file details, and the
+              viewer chrome for PDFs.
+            </p>
+          </div>
+        </aside>
       </form>
     </Modal>
     </>
@@ -873,5 +996,32 @@ function DetailRow({
         {value}
       </dd>
     </div>
+  );
+}
+
+function EditSection({
+  title,
+  description,
+  action,
+  children,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section>
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <div>
+          <h3 className="text-xs font-semibold text-foreground">{title}</h3>
+          {description ? (
+            <p className="mt-0.5 text-2xs leading-relaxed text-muted-foreground">{description}</p>
+          ) : null}
+        </div>
+        {action}
+      </div>
+      <div className="space-y-3">{children}</div>
+    </section>
   );
 }
