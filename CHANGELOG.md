@@ -3,6 +3,20 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.8.0] - 2026-11-25
+
+### Added
+
+- `x-nimbus-share-mode: preview|raw` upload header. Plain-text
+  (`x-zipline-no-json`) responses now follow the account's link preference by
+  default and can be forced to `/p/` or `/u/` links per request, so Shortcuts and
+  other simple clients can copy the preview URL without parsing JSON.
+
+### Changed
+
+- `x-zipline-no-json` answers now respect the **Link format** upload default
+  (raw stays the default when the preference is untouched).
+
 ## [1.7.3] - 2026-11-21
 
 ### Fixed

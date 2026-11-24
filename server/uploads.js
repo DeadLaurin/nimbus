@@ -248,6 +248,11 @@ function readOptions(req) {
     domain: cleanDomain(headers['x-zipline-domain']),
     noJson:
       isTruthyHeader(headers['x-zipline-no-json']) || isTruthyHeader(headers['no-json']),
+    // Plain-text responses follow the account's link preference unless the
+    // request asks for a specific shape (e.g. Shortcuts/curl wanting /p/).
+    shareMode: ['preview', 'raw'].includes(String(headers['x-nimbus-share-mode'] || '').toLowerCase())
+      ? String(headers['x-nimbus-share-mode']).toLowerCase()
+      : '',
     stripMetadata: !['0', 'false', 'no', 'off'].includes(String(headers['x-nimbus-strip-metadata'] ?? 'true').toLowerCase()),
     publicUpload: Boolean(req.publicUpload),
     uploadIp: String(req.ip || req.socket?.remoteAddress || ''),
@@ -531,12 +536,18 @@ async function appendChunk(source, destination) {
   await pipeline(fs.createReadStream(source), fs.createWriteStream(destination, { flags: 'a' }));
 }
 
+function sharedLink(file, shareMode) {
+  if (shareMode === 'preview') return file.previewUrl || file.url;
+  if (shareMode === 'raw') return file.url;
+  return file.shareUrl || file.url;
+}
+
 function responseForUpload(req, res, files, options) {
   if (options.noJson) {
     res
       .status(200)
       .type('text/plain')
-      .send(files.map((file) => file.url).join('\n'));
+      .send(files.map((file) => sharedLink(file, options.shareMode)).join('\n'));
     return;
   }
   res.status(200).json({

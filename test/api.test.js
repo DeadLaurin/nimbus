@@ -1497,6 +1497,27 @@ test('preview frames are optional and editable per file', async () => {
   assert.doesNotMatch(reset.body.file.previewUrl, /\?f=/);
 });
 
+test('plain-text uploads can return preview links', async () => {
+  async function upload(headers) {
+    const form = new FormData();
+    form.append('file', new Blob([png], { type: 'image/png' }), 'plain-mode.png');
+    const response = await api('/api/upload', {
+      method: 'POST',
+      headers: { cookie: adminCookie, 'x-zipline-no-json': 'true', ...headers },
+      body: form,
+    });
+    return { status: response.status, text: await response.text() };
+  }
+
+  const preview = await upload({ 'x-nimbus-share-mode': 'preview' });
+  assert.equal(preview.status, 200);
+  assert.match(preview.text, /^https?:\/\/[^\s]+\/p\/[^\s]+$/);
+
+  const raw = await upload({ 'x-nimbus-share-mode': 'raw' });
+  assert.equal(raw.status, 200);
+  assert.match(raw.text, /^https?:\/\/[^\s]+\/u\/[^\s]+$/);
+});
+
 test('search engines and AI agents are told not to crawl', async () => {
   for (const pathname of ['/robots.txt', '/ai.txt', '/agents.txt']) {
     const response = await api(pathname);

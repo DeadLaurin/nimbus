@@ -124,6 +124,7 @@ authenticated account: storage quota, maximum upload size, and file count.
 | `x-zipline-domain` | Override returned origin |
 | `x-zipline-extensionless` | Return an extensionless URL |
 | `x-zipline-no-json` | Newline-separated URLs |
+| `x-nimbus-share-mode` | `preview` returns `/p/` links, `raw` returns `/u/` links (plain-text responses) |
 
 ### Response
 
@@ -166,7 +167,19 @@ authenticated account: storage quota, maximum upload size, and file count.
 
 ShareX uses `{json:files[0].url}` and `{json:files[0].thumbnailUrl}`.
 
-With `x-zipline-no-json: true`, the body is one URL per line.
+With `x-zipline-no-json: true`, the body is one URL per line. The link shape
+follows the account's upload default (**Settings → Upload defaults → Link
+format**); send `x-nimbus-share-mode: preview` or `raw` to override it per
+request. This is the simplest option for Shortcuts, curl, and other clients that
+only need one URL back:
+
+```bash
+curl -H "Authorization: nmb_..." \
+     -H "x-zipline-no-json: true" \
+     -H "x-nimbus-share-mode: preview" \
+     -F "file=@shot.png" https://nimbus.example/api/upload
+# → https://nimbus.example/p/shot.png
+```
 
 ### Limits
 
