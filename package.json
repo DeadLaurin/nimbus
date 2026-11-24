@@ -18,7 +18,7 @@
     "multer": "^2.0.2",
     "qrcode": "^1.5.4",
     "sharp": "^0.35.5",
-    "tar": "^7.5.22"
+    "tar": "^7.5.23"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "^5.2.8",
