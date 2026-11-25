@@ -1077,11 +1077,21 @@ apiRouter.delete('/short-links/:id', requireAuth, (req, res) => {
 
 const REPORT_REASONS = ['abuse', 'copyright', 'malware', 'privacy', 'spam', 'other'];
 
+function reportableFile(req, file) {
+  if (!file) return null;
+  if (file.expires_at && new Date(file.expires_at).getTime() <= Date.now()) return null;
+  if (file.quarantined && req.user?.role !== 'admin') return null;
+  return file;
+}
+
 function resolveReportTarget(req) {
   const body = req.body || {};
   if (body.fileId) {
     const file = db.prepare('SELECT * FROM files WHERE id = ?').get(String(body.fileId));
-    if (file) return { file };
+    if (file) {
+      const visible = reportableFile(req, file);
+      return visible ? { file: visible } : null;
+    }
   }
   if (body.shortCode) {
     const link = db.prepare('SELECT * FROM short_links WHERE code = ?').get(String(body.shortCode));
@@ -1095,10 +1105,16 @@ function resolveReportTarget(req) {
       if (parts[0] === 'u' && parts[1]) {
         const name = decodeURIComponent(parts[1]);
         const direct = db.prepare('SELECT * FROM files WHERE name = ?').get(name);
-        if (direct) return { file: direct };
+        if (direct) {
+          const visible = reportableFile(req, direct);
+          return visible ? { file: visible } : null;
+        }
         const candidates = db.prepare('SELECT * FROM files WHERE name LIKE ?').all(`${name}.%`);
         const file = candidates.find((candidate) => candidate.name.replace(/\.[^.]+$/, '') === name);
-        if (file) return { file };
+        if (file) {
+          const visible = reportableFile(req, file);
+          return visible ? { file: visible } : null;
+        }
       }
       if (parts[0] === 's' && parts[1]) {
         const link = db
@@ -1106,7 +1122,8 @@ function resolveReportTarget(req) {
           .get(decodeURIComponent(parts[1]));
         if (link) return { shortLink: link };
       }
-      return { targetUrl: url.toString() };
+      const targetUrl = cleanUrl(url.toString());
+      return targetUrl ? { targetUrl } : null;
     } catch {
       return null;
     }

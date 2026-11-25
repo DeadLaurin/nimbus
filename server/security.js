@@ -1,5 +1,12 @@
 import crypto from 'node:crypto';
 
+// Upper bound for password input. Hashing very large inputs is a DoS vector
+// (scrypt cost grows with the supplied password buffer), so every endpoint that
+// accepts a password rejects anything longer than this.
+export const MAX_PASSWORD_LENGTH = 128;
+
+const SECRET_PREFIX = 'enc:v1:';
+
 export function randomId(bytes = 12) {
   return crypto.randomBytes(bytes).toString('base64url');
 }
@@ -57,6 +64,57 @@ export function safeEqual(a, b) {
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
+
+export function hashPasswordAsync(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(String(password), salt, 64, (error, derived) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve(`scrypt$${salt}$${derived.toString('hex')}`);
+    });
+  });
+}
+
+function secretKey(secret) {
+  return crypto.createHash('sha256').update(String(secret)).digest();
+}
+
+// AES-256-GCM envelope used for at-rest secrets (TOTP). The format is
+// `enc:v1:<iv>:<tag>:<ciphertext>` with base64url segments. Anything without
+// the `enc:v1:` prefix is treated as plaintext for backward compatibility with
+// rows written before encryption was introduced.
+export function encryptSecret(plaintext, secret) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', secretKey(secret), iv);
+  const ciphertext = Buffer.concat([cipher.update(String(plaintext), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${SECRET_PREFIX}${iv.toString('base64url')}:${tag.toString('base64url')}:${ciphertext.toString('base64url')}`;
+}
+
+export function decryptSecret(stored, secret) {
+  if (stored == null) return stored;
+  const value = String(stored);
+  if (!value.startsWith(SECRET_PREFIX)) return value;
+  const [ivPart, tagPart, dataPart] = value.slice(SECRET_PREFIX.length).split(':');
+  if (!ivPart || !tagPart || !dataPart) return '';
+  try {
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      secretKey(secret),
+      Buffer.from(ivPart, 'base64url'),
+    );
+    decipher.setAuthTag(Buffer.from(tagPart, 'base64url'));
+    return Buffer.concat([
+      decipher.update(Buffer.from(dataPart, 'base64url')),
+      decipher.final(),
+    ]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
 
 export function verifyPasswordAsync(password, stored) {
   if (!stored || !stored.startsWith('scrypt$')) return Promise.resolve(false);

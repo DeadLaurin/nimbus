@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { config } from './config.js';
 import { createSession, db, getSettings, nowIso, publicUser, setSettings, setupRequired } from './db.js';
-import { hashPassword } from './security.js';
+import { secureCookies } from './auth.js';
+import { hashPasswordAsync, MAX_PASSWORD_LENGTH } from './security.js';
 import { logger } from './logger.js';
 
 const setupLog = logger.child('setup');
@@ -64,6 +65,10 @@ setupRouter.post('/', async (req, res, next) => {
     res.status(400).json({ error: 'password must be at least 8 characters' });
     return;
   }
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    res.status(400).json({ error: `password must be at most ${MAX_PASSWORD_LENGTH} characters` });
+    return;
+  }
   if (siteUrl === null) {
     res.status(400).json({ error: 'site URL must be a valid http(s) origin' });
     return;
@@ -78,6 +83,7 @@ setupRouter.post('/', async (req, res, next) => {
   }
 
   const defaults = getSettings();
+  const passwordHash = await hashPasswordAsync(password);
   const userId = `usr_${cryptoRandom()}`;
   const insert = db.prepare(
     `INSERT INTO users (
@@ -96,7 +102,7 @@ setupRouter.post('/', async (req, res, next) => {
     insert.run(
       userId,
       username,
-      hashPassword(password),
+      passwordHash,
       email || null,
       displayName || null,
       Number(defaults.default_quota_bytes || config.storageQuotaBytes),
@@ -129,7 +135,7 @@ setupRouter.post('/', async (req, res, next) => {
   res.cookie(config.sessionCookie, sessionId, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: config.secureCookies,
+    secure: secureCookies(req),
     path: '/',
     maxAge: config.sessionTtlMs,
   });

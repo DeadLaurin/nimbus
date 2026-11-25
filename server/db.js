@@ -285,6 +285,8 @@ if (tableExists('users')) {
   ensureColumn('users', 'must_change_password INTEGER NOT NULL DEFAULT 0');
   ensureColumn('users', 'two_factor_secret TEXT');
   ensureColumn('users', 'two_factor_enabled INTEGER NOT NULL DEFAULT 0');
+  // Highest TOTP time-step already used, for replay prevention.
+  ensureColumn('users', 'totp_last_step INTEGER');
   ensureColumn('users', 'locked_reason TEXT');
   ensureColumn('users', 'locked_at TEXT');
   ensureColumn('users', 'created_by TEXT');

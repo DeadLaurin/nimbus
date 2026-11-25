@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+# Newly created files (including .env) are private to root by default.
+umask 077
 
 MODE="docker"
 INSTALL_DIR="/opt/nimbus"
@@ -66,6 +68,22 @@ if [[ "$MODE" != "docker" && "$MODE" != "systemd" ]]; then
   exit 1
 fi
 
+# Validate --url before it is ever interpolated into .env or a systemd unit.
+if [[ -n "$PUBLIC_URL" ]]; then
+  url_pattern='^https?://[][A-Za-z0-9._~:/?#@!$&+,;=%-]+$'
+  if [[ ! "$PUBLIC_URL" =~ $url_pattern ]]; then
+    echo "--url must start with http:// or https:// and contain only URL-safe characters." >&2
+    exit 1
+  fi
+fi
+
+# Reject control characters in the install directory (newlines/tabs would corrupt
+# the generated systemd unit).
+if [[ "$INSTALL_DIR" =~ [[:cntrl:]] ]]; then
+  echo "Install directory cannot contain control characters." >&2
+  exit 1
+fi
+
 if [[ -z "$INSTALL_DIR" || "$INSTALL_DIR" == "/" ]]; then
   echo "Refusing unsafe install directory: $INSTALL_DIR" >&2
   exit 1
@@ -87,6 +105,43 @@ if [[ "$RESOLVED_DIR" != "$SOURCE_DIR" ]]; then
 fi
 INSTALL_DIR="$RESOLVED_DIR"
 
+ENV_FILE="$INSTALL_DIR/.env"
+
+# set_env_value FILE KEY VALUE
+# Rewrites KEY=VALUE without sed interpolation, so values containing |, &, \
+# or regular-expression characters cannot corrupt the file.
+set_env_value() {
+  local file="$1" key="$2" value="$3" tmp
+  tmp="$(mktemp "${file}.XXXXXX")"
+  chmod 600 "$tmp"
+  ENV_KEY="$key" ENV_VALUE="$value" awk '
+    BEGIN { key = ENVIRON["ENV_KEY"]; value = ENVIRON["ENV_VALUE"]; seen = 0 }
+    index($0, key "=") == 1 { print key "=" value; seen = 1; next }
+    { print }
+    END { if (!seen) print key "=" value }
+  ' "$file" > "$tmp"
+  mv -f "$tmp" "$file"
+  chmod 600 "$file"
+}
+
+# render_systemd_unit SRC DST
+# Replaces the literal /opt/nimbus prefix with $INSTALL_DIR without treating
+# the path as a sed/awk replacement expression.
+render_systemd_unit() {
+  local src="$1" dst="$2" needle="/opt/nimbus"
+  UNIT_NEEDLE="$needle" UNIT_DIR="$INSTALL_DIR" awk '
+    BEGIN { needle = ENVIRON["UNIT_NEEDLE"]; dir = ENVIRON["UNIT_DIR"]; len = length(needle) }
+    {
+      line = $0; out = ""
+      while ((i = index(line, needle)) > 0) {
+        out = out substr(line, 1, i - 1) dir
+        line = substr(line, i + len)
+      }
+      print out line
+    }
+  ' "$src" > "$dst"
+}
+
 copy_tree() {
   mkdir -p "$INSTALL_DIR"
   if [[ "$(readlink -f "$SOURCE_DIR")" == "$(readlink -f "$INSTALL_DIR")" ]]; then
@@ -94,7 +149,7 @@ copy_tree() {
   else
     echo "Copying source to $INSTALL_DIR"
     tar -C "$SOURCE_DIR" \
-      "${git_exclude[@]}" \
+      --exclude=.git \
       --exclude=node_modules \
       --exclude=data \
       --exclude=dist \
@@ -103,15 +158,13 @@ copy_tree() {
       --exclude=.npm-cache \
       -cf - . | tar -C "$INSTALL_DIR" -xf -
   fi
-  if [[ ! -f "$INSTALL_DIR/.env" ]]; then
-    cp "$INSTALL_DIR/.env.example" "$INSTALL_DIR/.env"
+  if [[ ! -f "$ENV_FILE" ]]; then
+    cp "$INSTALL_DIR/.env.example" "$ENV_FILE"
   fi
+  # Secrets live in .env: keep it readable by the service user only.
+  chmod 600 "$ENV_FILE"
   if [[ -n "$PUBLIC_URL" ]]; then
-    if grep -q '^PUBLIC_URL=' "$INSTALL_DIR/.env"; then
-      sed -i "s|^PUBLIC_URL=.*|PUBLIC_URL=${PUBLIC_URL}|" "$INSTALL_DIR/.env"
-    else
-      printf '\nPUBLIC_URL=%s\n' "$PUBLIC_URL" >> "$INSTALL_DIR/.env"
-    fi
+    set_env_value "$ENV_FILE" PUBLIC_URL "$PUBLIC_URL"
   fi
 }
 
@@ -178,10 +231,7 @@ install_systemd() {
     sudo -u nimbus -H npm run build
   fi
 
-  sed \
-    -e "s|WorkingDirectory=/opt/nimbus|WorkingDirectory=${INSTALL_DIR}|" \
-    -e "s|EnvironmentFile=-/opt/nimbus/.env|EnvironmentFile=-${INSTALL_DIR}/.env|" \
-    "$INSTALL_DIR/deploy/nimbus.service" > /etc/systemd/system/nimbus.service
+  render_systemd_unit "$INSTALL_DIR/deploy/nimbus.service" /etc/systemd/system/nimbus.service
   systemctl daemon-reload
   systemctl enable nimbus
   if [[ "${NO_START:-0}" == "1" ]]; then

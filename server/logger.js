@@ -105,7 +105,7 @@ export function requestLogger(req, res, next) {
   res.on('finish', () => {
     if (!req.originalUrl.startsWith('/api/')) return;
     const ms = Number(process.hrtime.bigint() - started) / 1e6;
-    const safeUrl = req.originalUrl.replace(/\/api\/invites\/[^/]+\/register/, '/api/invites/[redacted]/register');
+    const safeUrl = req.originalUrl.replace(/\/api\/invites\/[^/?#\s]+/g, '/api/invites/[redacted]');
     const entry = {
       requestId,
       method: req.method,

@@ -28,6 +28,10 @@ if [[ -z "${NIMBUS_TOKEN:-}" ]]; then
   echo "NIMBUS_TOKEN is not set" >&2
   exit 2
 fi
+if [[ "$NIMBUS_TOKEN" == *$'\n'* || "$NIMBUS_TOKEN" == *$'\r'* ]]; then
+  echo "NIMBUS_TOKEN contains invalid control characters" >&2
+  exit 2
+fi
 
 BASE="${BASE%/}"
 CHUNK="${NIMBUS_CHUNK_SIZE:-4194304}"
@@ -40,6 +44,19 @@ command -v dd >/dev/null || { echo "dd is required" >&2; exit 2; }
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/nimbus-upload.XXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
+
+# Keep the bearer token out of argv (visible in /proc/<pid>/cmdline) by passing
+# it through a private curl config file inside the 0700 work directory.
+CURL_CFG="$WORK_DIR/curl.cfg"
+(
+  umask 077
+  : > "$CURL_CFG"
+)
+chmod 600 "$CURL_CFG"
+escaped_token="${NIMBUS_TOKEN//\\/\\\\}"
+escaped_token="${escaped_token//\"/\\\"}"
+printf 'header = "Authorization: %s"\n' "$escaped_token" > "$CURL_CFG"
+unset escaped_token
 
 json_field() {
   # Minimal JSON string extraction without a jq dependency.
@@ -86,7 +103,7 @@ upload_file() {
     part=$(( part + 1 ))
 
     local headers=(
-      -H "Authorization: $NIMBUS_TOKEN"
+      -K "$CURL_CFG"
       -H "Content-Range: bytes $offset-$end/$size"
       -H "x-zipline-p-content-length: $size"
       -H "x-zipline-p-content-type: $mime"

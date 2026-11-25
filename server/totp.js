@@ -54,16 +54,24 @@ export function generateTotp(secret, { timestamp = Date.now(), step = 30, digits
   return String(code % 10 ** digits).padStart(digits, '0');
 }
 
-export function verifyTotp(secret, token, window = 1) {
+// Returns the matched integer time-step, or null when no step matches. The step
+// lets callers persist a monotonically increasing counter to reject replays.
+export function verifyTotpStep(secret, token, window = 1, { timestamp = Date.now(), step = 30 } = {}) {
   const normalized = String(token || '').replace(/\D/g, '');
-  if (normalized.length !== 6) return false;
+  if (normalized.length !== 6) return null;
+  const counter = Math.floor(timestamp / 1000 / step);
   for (let offset = -window; offset <= window; offset += 1) {
-    const expected = generateTotp(secret, { timestamp: Date.now() + offset * 30_000 });
+    const candidate = counter + offset;
+    const expected = generateTotp(secret, { timestamp: candidate * step * 1000, step });
     const left = Buffer.from(expected);
     const right = Buffer.from(normalized);
-    if (left.length === right.length && crypto.timingSafeEqual(left, right)) return true;
+    if (left.length === right.length && crypto.timingSafeEqual(left, right)) return candidate;
   }
-  return false;
+  return null;
+}
+
+export function verifyTotp(secret, token, window = 1) {
+  return verifyTotpStep(secret, token, window) !== null;
 }
 
 export function otpauthUrl({ secret, username, issuer = 'Nimbus' }) {
@@ -80,7 +88,8 @@ export function otpauthUrl({ secret, username, issuer = 'Nimbus' }) {
 
 export function generateRecoveryCodes(count = 8) {
   return Array.from({ length: count }, () => {
-    const raw = crypto.randomBytes(8).toString('hex').toUpperCase();
+    // 16 random bytes = 128 bits of entropy, rendered as 8 groups of 4 hex chars.
+    const raw = crypto.randomBytes(16).toString('hex').toUpperCase();
     return raw.match(/.{1,4}/g).join('-');
   });
 }

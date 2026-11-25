@@ -14,6 +14,11 @@ const execFileAsync = promisify(execFile);
 const updateLog = logger.child('updater');
 const jobFile = path.join(config.dataDir, 'update-job.json');
 const jobLog = path.join(config.logsDir, 'update.log');
+const lockFile = path.join(config.dataDir, 'update.lock');
+const LOCK_STALE_MS = 30 * 60_000;
+// Guards the whole startUpdate() critical section inside this process, so two
+// concurrent /apply requests (or an auto-update tick) cannot both launch a job.
+let updateStarting = false;
 
 function gitAuthEnv() {
   if (!config.githubToken) return {};
@@ -58,6 +63,65 @@ function writeJob(value) {
 
 function runningJob(job) {
   return Boolean(job && ['queued', 'running', 'restarting'].includes(job.status));
+}
+
+/**
+ * Atomically take the cross-process update lock.
+ * Returns a file descriptor on success, or null when another process holds it.
+ */
+function acquireUpdateLock() {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const fd = fs.openSync(lockFile, 'wx', 0o600);
+      try {
+        fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+      } catch {
+        // The lock itself is what matters; metadata is best effort.
+      }
+      return fd;
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        try {
+          fs.mkdirSync(path.dirname(lockFile), { recursive: true, mode: 0o700 });
+          continue;
+        } catch {
+          throw error;
+        }
+      }
+      if (error.code !== 'EEXIST') throw error;
+      let stale = false;
+      try {
+        stale = Date.now() - fs.statSync(lockFile).mtimeMs > LOCK_STALE_MS;
+      } catch {
+        // Lock vanished between open and stat: retry immediately.
+        continue;
+      }
+      if (!stale) return null;
+      try {
+        fs.unlinkSync(lockFile);
+      } catch {
+        // Another process may have cleared it first; retry.
+      }
+    }
+  }
+  return null;
+}
+
+function releaseUpdateLock(fd) {
+  if (fd === null || fd === undefined) return;
+  try {
+    // Only remove the lock if it is still the one we created.
+    const held = fs.fstatSync(fd);
+    const current = fs.statSync(lockFile);
+    if (held.ino === current.ino && held.dev === current.dev) fs.unlinkSync(lockFile);
+  } catch {
+    // Lock already gone.
+  }
+  try {
+    fs.closeSync(fd);
+  } catch {
+    // Ignore close failures.
+  }
 }
 
 function gitSupported() {
@@ -163,6 +227,28 @@ export async function checkForUpdate() {
 }
 
 export async function startUpdate() {
+  if (updateStarting) {
+    const error = new Error('an update is already starting');
+    error.status = 409;
+    throw error;
+  }
+  updateStarting = true;
+  let lockFd = null;
+  try {
+    lockFd = acquireUpdateLock();
+    if (lockFd === null) {
+      const error = new Error('an update is already starting');
+      error.status = 409;
+      throw error;
+    }
+    return await runUpdate();
+  } finally {
+    updateStarting = false;
+    releaseUpdateLock(lockFd);
+  }
+}
+
+async function runUpdate() {
   const settings = getSettings();
   if (settings.updates_enabled !== '1') {
     const error = new Error('web updates are disabled in server settings');

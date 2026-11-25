@@ -12,10 +12,11 @@ import { recordAudit } from './audit.js';
 import { db, getSetting, nowIso } from './db.js';
 import { requireUploadAuth } from './auth.js';
 import { hashPassword, randomId, sha256, verifyPassword, verifyPasswordAsync } from './security.js';
-import { pdfDetails, previewKind, videoDetails } from './thumbnails.js';
+import { pdfDetails, previewKind, videoDetails, withMediaSlot } from './thumbnails.js';
 import { framePreviewCss, removeFrameImageFile } from './frames.js';
 import {
   extensionForMime,
+  extensionForSniffedMime,
   extensionOf,
   fileKind,
   filePathUrl,
@@ -28,6 +29,7 @@ import {
   safeOriginalName,
   sanitizeExt,
   serializeFile,
+  sniffMimeFromBuffer,
   thumbnailUrl,
 } from './utils.js';
 
@@ -60,13 +62,7 @@ export function uploadLimitsFor(user, publicUpload = false) {
   };
 }
 
-function assertCanUpload(user, incomingBytes, publicUpload = false, excludePartialId = null) {
-  const limits = uploadLimitsFor(user, publicUpload);
-  if (incomingBytes > limits.maxUploadBytes) {
-    const error = new Error(`file size too big for this account (${limits.maxUploadBytes} bytes)`);
-    error.status = 413;
-    throw error;
-  }
+function usageTotalsFor(user, publicUpload = false, excludePartialId = null) {
   const usage = publicUpload
     ? db
         .prepare(
@@ -90,14 +86,26 @@ function assertCanUpload(user, incomingBytes, publicUpload = false, excludeParti
     partialValues.push(excludePartialId);
   }
   const partial = db.prepare(partialSql).get(...partialValues);
-  const totalBytes = Number(usage.bytes || 0) + Number(partial.bytes || 0);
-  const totalFiles = Number(usage.files || 0) + Number(partial.files || 0);
-  if (limits.quotaBytes > 0 && totalBytes + incomingBytes > limits.quotaBytes) {
+  return {
+    bytes: Number(usage.bytes || 0) + Number(partial.bytes || 0),
+    files: Number(usage.files || 0) + Number(partial.files || 0),
+  };
+}
+
+function assertCanUpload(user, incomingBytes, publicUpload = false, excludePartialId = null) {
+  const limits = uploadLimitsFor(user, publicUpload);
+  if (incomingBytes > limits.maxUploadBytes) {
+    const error = new Error(`file size too big for this account (${limits.maxUploadBytes} bytes)`);
+    error.status = 413;
+    throw error;
+  }
+  const total = usageTotalsFor(user, publicUpload, excludePartialId);
+  if (limits.quotaBytes > 0 && total.bytes + incomingBytes > limits.quotaBytes) {
     const error = new Error('storage quota exceeded for this account');
     error.status = 413;
     throw error;
   }
-  if (limits.fileLimit > 0 && totalFiles + 1 > limits.fileLimit) {
+  if (limits.fileLimit > 0 && total.files + 1 > limits.fileLimit) {
     const error = new Error(`file limit reached for this account (${limits.fileLimit})`);
     error.status = 413;
     throw error;
@@ -174,6 +182,119 @@ export function folderDropMessage(reason) {
   }
 }
 
+const FOLDER_DROP_WINDOW_MS = 15 * 60_000;
+const FOLDER_DROP_MAX_ATTEMPTS = 30;
+const folderDropAttempts = new Map();
+
+function folderDropRateAllowed(key) {
+  const now = Date.now();
+  const entry = folderDropAttempts.get(key);
+  if (!entry || entry.resetAt <= now) {
+    folderDropAttempts.set(key, { count: 1, resetAt: now + FOLDER_DROP_WINDOW_MS });
+    return true;
+  }
+  if (entry.count >= FOLDER_DROP_MAX_ATTEMPTS) return false;
+  entry.count += 1;
+  return true;
+}
+
+function folderDropKey(req) {
+  return String(req.ip || req.socket?.remoteAddress || 'unknown');
+}
+
+/** Validate the folder and its limits *before* multer writes anything to disk. */
+function folderDropPreflight(req, res, next) {
+  if (!folderDropRateAllowed(folderDropKey(req))) {
+    res.status(429).json({ error: 'too many upload attempts, try again later' });
+    return;
+  }
+  const folder = db
+    .prepare('SELECT * FROM folders WHERE public_upload_token = ?')
+    .get(String(req.params.token || ''));
+  if (!folder) {
+    res.status(404).json({ error: 'upload link not found' });
+    return;
+  }
+  const state = folderDropState(folder);
+  if (!state.open) {
+    res.status(403).json({ error: folderDropMessage(state.reason), reason: state.reason });
+    return;
+  }
+  const owner = db.prepare('SELECT * FROM users WHERE id = ?').get(folder.user_id);
+  if (!owner || owner.status !== 'active') {
+    res.status(423).json({ error: 'the folder owner account is not active' });
+    return;
+  }
+  const ownerLimits = uploadLimitsFor(owner, false);
+  const fileSize =
+    state.maxUploadBytes > 0
+      ? Math.min(ownerLimits.maxUploadBytes, state.maxUploadBytes)
+      : ownerLimits.maxUploadBytes;
+  let files = 20;
+  if (state.maxFiles > 0) {
+    const remaining = state.maxFiles - state.used;
+    if (remaining <= 0) {
+      res.status(403).json({ error: folderDropMessage('full'), reason: 'full' });
+      return;
+    }
+    files = Math.min(20, remaining);
+  }
+  req.folderDrop = { folder, owner, fileSize, files };
+  receiveFilesWith({ fileSize, files })(req, res, next);
+}
+
+const MULTIPART_SLACK_BYTES = 1024 * 1024;
+
+/** Reject oversized requests before multer buffers them into data/tmp. */
+function uploadPreflight(req, res, next) {
+  try {
+    const publicUpload = Boolean(req.publicUpload);
+    const limits = uploadLimitsFor(req.user, publicUpload);
+    const usage = usageTotalsFor(req.user, publicUpload);
+    const effectiveMaxFileSize = Math.max(1, Number(limits.maxUploadBytes) || config.maxUploadBytes);
+    let effectiveMaxFiles = 20;
+    if (limits.fileLimit > 0) {
+      const remaining = limits.fileLimit - usage.files;
+      if (remaining <= 0) {
+        res.status(413).json({ error: `file limit reached for this account (${limits.fileLimit})` });
+        return;
+      }
+      effectiveMaxFiles = Math.min(20, remaining);
+    }
+    const contentLength = Number(req.headers['content-length'] || 0);
+    if (Number.isFinite(contentLength) && contentLength > 0) {
+      const slack = MULTIPART_SLACK_BYTES + 2048 * effectiveMaxFiles;
+      if (contentLength > effectiveMaxFileSize * effectiveMaxFiles + slack) {
+        res
+          .status(413)
+          .json({ error: `file size too big for this account (${limits.maxUploadBytes} bytes)` });
+        return;
+      }
+      if (limits.quotaBytes > 0) {
+        const remainingQuota = limits.quotaBytes - usage.bytes;
+        if (remainingQuota <= 0 || contentLength > remainingQuota + slack) {
+          res.status(413).json({ error: 'storage quota exceeded for this account' });
+          return;
+        }
+      }
+    }
+    receiveFilesWith({ fileSize: effectiveMaxFileSize, files: effectiveMaxFiles })(req, res, next);
+  } catch (error) {
+    next(error);
+  }
+}
+
+/** Drop expired rate-limit entries; called from the periodic cleanup task. */
+export function cleanupUploadRateLimits() {
+  const now = Date.now();
+  for (const [key, entry] of folderDropAttempts) {
+    if (entry.resetAt <= now) folderDropAttempts.delete(key);
+  }
+  for (const [key, entry] of unlockAttempts) {
+    if (entry.resetAt <= now) unlockAttempts.delete(key);
+  }
+}
+
 function withMulter(handler) {
   return (req, res, next) => {
     handler(req, res, (error) => {
@@ -196,8 +317,31 @@ function withMulter(handler) {
   };
 }
 
-const receiveFiles = withMulter(upload.array('file', 20));
 const receiveChunk = withMulter(upload.single('file'));
+
+// Multer instances are cached per limit pair: building one per request is cheap
+// but the cache keeps repeated uploads from churning middleware closures.
+const sizedReceiverCache = new Map();
+
+function receiveFilesWith({ fileSize, files } = {}) {
+  const size = Math.max(1, Math.floor(Number(fileSize) || config.maxUploadBytes));
+  const count = Math.min(20, Math.max(1, Math.floor(Number(files) || 20)));
+  const key = `${size}:${count}`;
+  let receiver = sizedReceiverCache.get(key);
+  if (!receiver) {
+    receiver = withMulter(
+      multer({
+        dest: config.tmpDir,
+        limits: { fileSize: size, files: count, fields: 20 },
+      }).array('file', count),
+    );
+    if (sizedReceiverCache.size >= 100) {
+      sizedReceiverCache.delete(sizedReceiverCache.keys().next().value);
+    }
+    sizedReceiverCache.set(key, receiver);
+  }
+  return receiver;
+}
 
 function cleanDomain(value) {
   const first = String(value || '').split(',')[0].trim();
@@ -314,7 +458,7 @@ function uniqueName(base, ext) {
   return candidate;
 }
 
-async function imageDetails(filePath, ext, id, stripMetadata = true) {
+async function generateImageDetails(filePath, ext, id, stripMetadata = true) {
   const result = { width: null, height: null, thumbnail: null, removedGps: 0 };
   try {
     let meta = await sharp(filePath, { limitInputPixels: 64_000_000, sequentialRead: true }).metadata();
@@ -385,11 +529,45 @@ export function assertAllowedUploadType(originalName, mime, effectiveExt = '') {
 
 const IMAGE_EXTENSIONS = new Set(['avif', 'bmp', 'gif', 'heic', 'ico', 'jpeg', 'jpg', 'png', 'svg', 'tif', 'tiff', 'webp']);
 
+async function readFileHead(filePath, bytes = 4096) {
+  const handle = await fsp.open(filePath, 'r');
+  try {
+    const buffer = Buffer.alloc(bytes);
+    const { bytesRead } = await handle.read(buffer, 0, bytes, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Enforce the admin blocklist against the declared type *and* the type implied
+ * by the file's magic bytes, so renaming `evil.exe` to `notes.txt` (or lying
+ * about the Content-Type) cannot bypass it.
+ */
+async function assertAllowedUploadContent({ filePath, originalName, mime, ext }) {
+  assertAllowedUploadType(originalName, mime, ext);
+  let head = null;
+  try {
+    head = await readFileHead(filePath);
+  } catch {
+    return;
+  }
+  const sniffedMime = sniffMimeFromBuffer(head);
+  if (!sniffedMime) return;
+  const sniffedExt = extensionForSniffedMime(sniffedMime);
+  assertAllowedUploadType(
+    sniffedExt ? `sniffed.${sniffedExt}` : originalName,
+    sniffedMime,
+    sniffedExt,
+  );
+}
+
 /** Pick the right preview generator for an upload, if the type supports one. */
 async function mediaDetails(filePath, ext, id, mime, stripMetadata) {
   const extension = String(ext || '').toLowerCase();
   if (String(mime).startsWith('image/') || IMAGE_EXTENSIONS.has(extension)) {
-    return imageDetails(filePath, extension, id, stripMetadata);
+    return withMediaSlot(() => generateImageDetails(filePath, extension, id, stripMetadata));
   }
   const kind = previewKind(mime, extension);
   if (kind === 'video') return videoDetails(filePath, id);
@@ -423,7 +601,7 @@ export async function finalizeUpload({
   }
   assertCanUpload(owner, Number(size), Boolean(options.publicUpload), options.partialId || null);
   const ext = resolveExtension(cleanName, mime, options);
-  assertAllowedUploadType(cleanName, mime, ext);
+  await assertAllowedUploadContent({ filePath, originalName: cleanName, mime, ext });
   const base = baseNameFor(cleanName, options);
   const name = uniqueName(base, ext);
   const id = randomId(10);
@@ -562,7 +740,7 @@ function responseForUpload(req, res, files, options) {
 
 export const uploadRouter = Router();
 
-uploadRouter.post('/upload', requireUploadAuth, receiveFiles, async (req, res, next) => {
+uploadRouter.post('/upload', requireUploadAuth, uploadPreflight, async (req, res, next) => {
   try {
     const incoming = req.files || [];
     if (!incoming.length) {
@@ -606,26 +784,15 @@ uploadRouter.post('/upload', requireUploadAuth, receiveFiles, async (req, res, n
   }
 });
 
-uploadRouter.post('/public/folders/:token/upload', receiveFiles, async (req, res, next) => {
+uploadRouter.post('/public/folders/:token/upload', folderDropPreflight, async (req, res, next) => {
   const incoming = req.files || [];
+  const { folder, owner } = req.folderDrop || {};
   try {
-    const folder = db
-      .prepare('SELECT * FROM folders WHERE public_upload_token = ?')
-      .get(String(req.params.token || ''));
-    if (!folder) {
+    if (!folder || !owner) {
       res.status(404).json({ error: 'upload link not found' });
       return;
     }
     let state = folderDropState(folder);
-    if (!state.open) {
-      res.status(403).json({ error: folderDropMessage(state.reason), reason: state.reason });
-      return;
-    }
-    const owner = db.prepare('SELECT * FROM users WHERE id = ?').get(folder.user_id);
-    if (!owner || owner.status !== 'active') {
-      res.status(423).json({ error: 'the folder owner account is not active' });
-      return;
-    }
     if (!incoming.length) {
       res.status(400).json({ error: 'no files' });
       return;
@@ -791,7 +958,12 @@ uploadRouter.post('/upload/partial', requireUploadAuth, receiveChunk, async (req
         String(req.headers['x-zipline-p-content-type'] || req.file.mimetype || ''),
       );
       try {
-        assertAllowedUploadType(originalName, mime, resolveExtension(originalName, mime, options));
+        await assertAllowedUploadContent({
+          filePath: req.file.path,
+          originalName,
+          mime,
+          ext: resolveExtension(originalName, mime, options),
+        });
       } catch (error) {
         await fsp.rm(req.file.path, { force: true });
         res.status(error.status || 415).json({ error: error.message });
@@ -1187,7 +1359,7 @@ function serveStoredFile(req, res, next, { thumbnail = false } = {}) {
     'Cache-Control',
     file.max_views > 0 || file.protected || file.expires_at
       ? 'private, no-store'
-      : 'public, max-age=31536000, immutable',
+      : 'public, max-age=60, must-revalidate',
   );
   const downloadName = file.original_name || file.name;
   if (thumbnail) {
@@ -1249,7 +1421,7 @@ fileRouter.get('/fr/:name', (req, res) => {
     'Cache-Control',
     file.max_views > 0 || file.protected || file.expires_at
       ? 'private, no-store'
-      : 'public, max-age=31536000, immutable',
+      : 'public, max-age=60, must-revalidate',
   );
   res.type('image/webp').sendFile(path.resolve(file.frame_image));
 });
@@ -1445,6 +1617,16 @@ function unlockAllowed(key) {
 fileRouter.post('/u/:name/unlock', async (req, res, next) => {
   const file = mapNameToFile(req.params.name);
   if (!file) {
+    res.status(404).type('text/plain').send('File not found');
+    return;
+  }
+  // Do not let the unlock endpoint act as an existence oracle for files that
+  // are already gone from public view.
+  if (expiredFile(file)) {
+    res.status(404).type('text/plain').send('File not found');
+    return;
+  }
+  if (file.quarantined && req.user?.role !== 'admin') {
     res.status(404).type('text/plain').send('File not found');
     return;
   }

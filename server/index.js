@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import express from 'express';
 import { config } from './config.js';
@@ -16,7 +17,12 @@ import { attachAuth, authRouter, cleanupAuthChallenges } from './auth.js';
 import { setupRouter } from './setup.js';
 import { logger, requestLogger } from './logger.js';
 import { ipBanMiddleware } from './ipbans.js';
-import { deleteFileRecord, fileRouter, uploadRouter } from './uploads.js';
+import {
+  cleanupUploadRateLimits,
+  deleteFileRecord,
+  fileRouter,
+  uploadRouter,
+} from './uploads.js';
 
 const app = express();
 
@@ -33,15 +39,71 @@ const CLOUDFLARE_RANGES = [
   '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32',
   '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32',
 ];
+const trustCloudflare = ['1', 'true'].includes(
+  String(process.env.NIMBUS_TRUST_CLOUDFLARE || '').toLowerCase(),
+);
 const trustedProxies = [
   'loopback',
   ...String(process.env.NIMBUS_TRUSTED_PROXIES || '')
     .split(',')
     .map((entry) => entry.trim())
     .filter(Boolean),
-  ...CLOUDFLARE_RANGES,
+  ...(trustCloudflare ? CLOUDFLARE_RANGES : []),
 ];
 app.set('trust proxy', trustedProxies);
+
+// With Cloudflare trust disabled we still normalise a local reverse proxy's
+// `X-Forwarded-For` chain by dropping trailing Cloudflare hops. Direct internet
+// clients never connect from loopback, so this preserves real client addresses
+// behind a same-host proxy without blanket-trusting Cloudflare ranges globally.
+const cloudflareBlocks = new net.BlockList();
+for (const range of CLOUDFLARE_RANGES) {
+  const [address, prefix] = range.split('/');
+  cloudflareBlocks.addSubnet(
+    address,
+    Number(prefix),
+    net.isIPv6(address) ? 'ipv6' : 'ipv4',
+  );
+}
+
+function isLoopbackPeer(address) {
+  const value = String(address || '').replace(/^::ffff:/i, '');
+  return value === '::1' || value.startsWith('127.');
+}
+
+function isCloudflareHop(address) {
+  const value = String(address || '').trim().replace(/^::ffff:/i, '');
+  const family = net.isIP(value);
+  if (!family) return false;
+  return cloudflareBlocks.check(value, family === 6 ? 'ipv6' : 'ipv4');
+}
+
+if (!trustCloudflare) {
+  app.use((req, _res, next) => {
+    if (!isLoopbackPeer(req.socket?.remoteAddress)) {
+      next();
+      return;
+    }
+    const forwarded = String(req.headers['x-forwarded-for'] || '');
+    if (!forwarded) {
+      next();
+      return;
+    }
+    const hops = forwarded
+      .split(',')
+      .map((hop) => hop.trim())
+      .filter(Boolean);
+    if (!hops.length || !isCloudflareHop(hops[hops.length - 1])) {
+      next();
+      return;
+    }
+    while (hops.length && isCloudflareHop(hops[hops.length - 1])) hops.pop();
+    if (hops.length) req.headers['x-forwarded-for'] = hops.join(', ');
+    else delete req.headers['x-forwarded-for'];
+    next();
+  });
+}
+
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '128kb' }));
 app.use(['/api/auth', '/api/setup', '/api/invites'], (req, res, next) => {
@@ -65,6 +127,65 @@ app.use((req, res, next) => {
 });
 app.use(attachAuth);
 app.use(requestLogger);
+// Cache-bust authenticated API responses so a quarantine or permission change
+// is never masked by a browser or intermediary cache.
+app.use('/api', (req, res, next) => {
+  if (req.user) res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+// CSRF defence-in-depth for cookie-authenticated mutations. Non-browser clients
+// (curl, ShareX, tests) that send neither Origin nor Sec-Fetch-Site are allowed.
+app.use('/api', (req, res, next) => {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    next();
+    return;
+  }
+  if (req.headers.authorization) {
+    next();
+    return;
+  }
+  const cookieHeader = String(req.headers.cookie || '');
+  const hasSessionCookie = cookieHeader
+    .split(';')
+    .some((part) => part.trim().startsWith(`${config.sessionCookie}=`));
+  if (!hasSessionCookie) {
+    next();
+    return;
+  }
+  const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  const origin = String(req.headers.origin || '').trim();
+  if (!site && !origin) {
+    next();
+    return;
+  }
+  if (site && !['same-origin', 'none'].includes(site)) {
+    res.status(403).json({ error: 'cross-site request blocked' });
+    return;
+  }
+  if (origin) {
+    let originHost = '';
+    try {
+      originHost = new URL(origin).host;
+    } catch {
+      res.status(403).json({ error: 'cross-site request blocked' });
+      return;
+    }
+    const expectedHosts = new Set();
+    if (config.publicUrl) {
+      try {
+        expectedHosts.add(new URL(config.publicUrl).host);
+      } catch {
+        // Ignore a malformed PUBLIC_URL; request host still applies.
+      }
+    }
+    if (req.headers.host) expectedHosts.add(String(req.headers.host));
+    if (!originHost || !expectedHosts.has(originHost)) {
+      res.status(403).json({ error: 'cross-site request blocked' });
+      return;
+    }
+  }
+  next();
+});
 app.use(ipBanMiddleware);
 app.use(auditRequest);
 app.use((req, res, next) => {
@@ -223,6 +344,7 @@ export async function cleanupExpired() {
   }
   db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
   cleanupAuthChallenges();
+  cleanupUploadRateLimits();
   try {
     const cutoff = Date.now() - 60 * 60 * 1000;
     for (const name of await fsp.readdir(config.tmpDir)) {
@@ -242,9 +364,11 @@ const cleanupTimer = setInterval(() => {
 }, 60_000);
 cleanupTimer.unref();
 
-const server = app.listen(config.port, () => {
+const listenArgs = config.host ? [config.port, config.host] : [config.port];
+const server = app.listen(...listenArgs, () => {
   logger.info('Nimbus listening', {
-    url: `http://localhost:${config.port}`,
+    url: `http://${config.host || 'localhost'}:${config.port}`,
+    host: config.host || null,
     version: config.version,
     dataDir: config.dataDir,
     logLevel: process.env.NIMBUS_LOG_LEVEL || 'info',

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import QRCode from 'qrcode';
 import {
@@ -20,13 +21,22 @@ import {
   publicUser,
 } from './db.js';
 import { logger } from './logger.js';
-import { hashPassword, randomId, sha256, verifyPassword } from './security.js';
+import {
+  encryptSecret,
+  decryptSecret,
+  hashPassword,
+  hashPasswordAsync,
+  MAX_PASSWORD_LENGTH,
+  randomId,
+  sha256,
+  verifyPasswordAsync,
+} from './security.js';
 import {
   generateRecoveryCodes,
   generateTotpSecret,
   normalizeRecoveryCode,
   otpauthUrl,
-  verifyTotp,
+  verifyTotpStep,
 } from './totp.js';
 
 const authLog = logger.child('auth');
@@ -64,8 +74,12 @@ function lockdownActive() {
   return getSetting('lockdown') === '1';
 }
 
-function secureCookies() {
-  return config.secureCookies || String(config.publicUrl || getSetting('site_url', '')).startsWith('https://');
+export function secureCookies(req) {
+  if (config.secureCookies) return true;
+  if (String(config.publicUrl || getSetting('site_url', '')).startsWith('https://')) return true;
+  if (req?.secure) return true;
+  const forwarded = String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return forwarded === 'https';
 }
 
 export function siteOrigin(req) {
@@ -81,6 +95,13 @@ export function siteOrigin(req) {
 }
 
 function rpInfo(req) {
+  const configured = config.publicUrl || getSetting('site_url', '');
+  // In production, fail closed instead of trusting an arbitrary Host header for
+  // WebAuthn origins. Dev/test keep the request-derived fallback so that setups
+  // without a configured site URL still work.
+  if (!configured && process.env.NODE_ENV === 'production') {
+    throw new Error('a site URL must be configured before using passkeys in production');
+  }
   const origin = siteOrigin(req);
   const url = new URL(origin);
   return { rpID: url.hostname, origin };
@@ -144,12 +165,12 @@ export function requireAuth(req, res, next) {
 }
 
 export function requireAdmin(req, res, next) {
-  if (req.authType === 'token') {
-    res.status(403).json({ error: 'admin actions require a browser session' });
-    return;
-  }
   if (!req.user) {
     res.status(401).json({ error: 'authentication required' });
+    return;
+  }
+  if (req.authType !== 'session') {
+    res.status(403).json({ error: 'admin actions require a browser session' });
     return;
   }
   if (req.user.role !== 'admin') {
@@ -181,40 +202,73 @@ export function requireUploadAuth(req, res, next) {
   res.status(401).json({ error: 'no authorization' });
 }
 
-export function sessionCookie(res, sessionId) {
+export function sessionCookie(res, sessionId, req) {
   res.cookie(config.sessionCookie, sessionId, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: secureCookies(),
+    secure: secureCookies(req),
     path: '/',
     maxAge: config.sessionTtlMs,
   });
 }
 
-function loginAllowed(key, max = 20) {
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const rateLimitBuckets = new Map();
+
+function bucketMap(bucket) {
+  let map = rateLimitBuckets.get(bucket);
+  if (!map) {
+    map = new Map();
+    rateLimitBuckets.set(bucket, map);
+  }
+  return map;
+}
+
+// Pure check: does not increment, so callers control when an attempt is counted.
+export function loginAllowed(key, max = 20, map = loginAttempts) {
   const now = Date.now();
-  const record = loginAttempts.get(key);
-  if (!record || now - record.started > 15 * 60 * 1000) {
-    loginAttempts.set(key, { count: 1, started: now });
-    return true;
+  const record = map.get(key);
+  if (!record || now - record.started > RATE_LIMIT_WINDOW_MS) return true;
+  return record.count < max;
+}
+
+function recordAttempt(key, map = loginAttempts) {
+  const now = Date.now();
+  const record = map.get(key);
+  if (!record || now - record.started > RATE_LIMIT_WINDOW_MS) {
+    map.set(key, { count: 1, started: now });
+    return;
   }
   record.count += 1;
-  return record.count <= max;
+}
+
+export function recordLoginFailure(key) {
+  recordAttempt(key);
 }
 
 function clearLoginAttempts(key) {
   loginAttempts.delete(key);
 }
 
+// Generic named-bucket limiter used by other routers (invites, passkeys).
+export function rateLimitAllowed(bucket, key, max = 30) {
+  return loginAllowed(key, max, bucketMap(bucket));
+}
+
+export function recordRateLimit(bucket, key) {
+  recordAttempt(key, bucketMap(bucket));
+}
+
+export function clearRateLimit(bucket, key) {
+  bucketMap(bucket).delete(key);
+}
+
 function twoFactorAllowed(userId) {
-  const now = Date.now();
-  const record = twoFactorAttempts.get(userId);
-  if (!record || now - record.started > 15 * 60 * 1000) {
-    twoFactorAttempts.set(userId, { count: 1, started: now });
-    return true;
-  }
-  record.count += 1;
-  return record.count <= 10;
+  return loginAllowed(userId, 10, twoFactorAttempts);
+}
+
+function recordTwoFactorFailure(userId) {
+  recordAttempt(userId, twoFactorAttempts);
 }
 
 function clearTwoFactorAttempts(userId) {
@@ -223,6 +277,26 @@ function clearTwoFactorAttempts(userId) {
 
 function normalizeUsername(value) {
   return String(value || '').trim().toLowerCase();
+}
+
+function recoveryCodeHash(normalized) {
+  return crypto.createHmac('sha256', config.secret).update(normalized).digest('hex');
+}
+
+// Decrypt a stored TOTP secret, transparently accepting legacy plaintext rows.
+function totpSecret(user) {
+  return user?.two_factor_secret ? decryptSecret(user.two_factor_secret, config.secret) : '';
+}
+
+// Atomically claim a TOTP time-step. Returns true when the step is newer than
+// the last one recorded for this user (i.e. not a replay).
+function claimTotpStep(userId, step) {
+  const result = db
+    .prepare(
+      'UPDATE users SET totp_last_step = ? WHERE id = ? AND (totp_last_step IS NULL OR totp_last_step < ?)',
+    )
+    .run(step, userId, step);
+  return Number(result.changes) === 1;
 }
 
 function loginUser(req, res, user) {
@@ -239,7 +313,7 @@ function loginUser(req, res, user) {
     });
     return;
   }
-  sessionCookie(res, createSession(user.id, req.headers['user-agent'], clientIp(req)));
+  sessionCookie(res, createSession(user.id, req.headers['user-agent'], clientIp(req)), req);
   req.user = user;
   req.auditUser = user;
   db.prepare('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?').run(
@@ -255,17 +329,19 @@ export function cleanupAuthChallenges() {
   const now = Date.now();
   db.prepare('DELETE FROM login_challenges WHERE expires_at <= ?').run(now);
   db.prepare('DELETE FROM webauthn_challenges WHERE expires_at <= ?').run(now);
-  for (const [key, record] of loginAttempts) {
-    if (now - record.started > 15 * 60 * 1000) loginAttempts.delete(key);
-  }
-  for (const [key, record] of twoFactorAttempts) {
-    if (now - record.started > 15 * 60 * 1000) twoFactorAttempts.delete(key);
-  }
+  const prune = (map) => {
+    for (const [key, record] of map) {
+      if (now - record.started > RATE_LIMIT_WINDOW_MS) map.delete(key);
+    }
+  };
+  prune(loginAttempts);
+  prune(twoFactorAttempts);
+  for (const map of rateLimitBuckets.values()) prune(map);
 }
 
 export const authRouter = Router();
 
-authRouter.post('/login', (req, res) => {
+authRouter.post('/login', async (req, res) => {
   const username = normalizeUsername(req.body?.username);
   const password = String(req.body?.password || '');
   const attemptKey = `${clientIp(req)}:${username}`;
@@ -280,9 +356,22 @@ authRouter.post('/login', (req, res) => {
     res.status(400).json({ error: 'username and password are required' });
     return;
   }
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    recordLoginFailure(attemptKey);
+    recordLoginFailure(ipKey);
+    recordLoginFailure(accountKey);
+    authLog.warn('login rejected', { username, ip: clientIp(req), reason: 'password too long' });
+    res.status(400).json({ error: 'password is too long' });
+    return;
+  }
   const user = db.prepare('SELECT * FROM users WHERE lower(username) = ?').get(username);
-  const passwordValid = verifyPassword(password, user?.password_hash || DUMMY_PASSWORD_HASH);
+  const passwordValid = await verifyPasswordAsync(password, user?.password_hash || DUMMY_PASSWORD_HASH);
   if (!user || !passwordValid) {
+    // Only failures consume rate-limit budget; successful logins must not lock
+    // out subsequent attempts from the same IP/account.
+    recordLoginFailure(attemptKey);
+    recordLoginFailure(ipKey);
+    recordLoginFailure(accountKey);
     authLog.warn('login rejected', { username, ip: clientIp(req) });
     res.status(401).json({ error: 'invalid username or password' });
     return;
@@ -339,6 +428,18 @@ authRouter.post('/2fa/verify', (req, res) => {
     res.status(429).json({ error: 'too many verification attempts, sign in again' });
     return;
   }
+  // Atomically burn an attempt before verifying so concurrent requests cannot
+  // exceed the allowed number of guesses.
+  const consumed = db
+    .prepare(
+      'UPDATE login_challenges SET attempts = attempts + 1 WHERE id = ? AND attempts < 5 AND expires_at > ?',
+    )
+    .run(challenge.id, Date.now());
+  if (Number(consumed.changes) !== 1) {
+    db.prepare('DELETE FROM login_challenges WHERE id = ?').run(challenge.id);
+    res.status(429).json({ error: 'too many verification attempts, sign in again' });
+    return;
+  }
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(challenge.user_id);
   if (!user || user.status !== 'active') {
     db.prepare('DELETE FROM login_challenges WHERE id = ?').run(challenge.id);
@@ -349,17 +450,24 @@ authRouter.post('/2fa/verify', (req, res) => {
   let verified = false;
   if (recoveryCode) {
     const normalized = normalizeRecoveryCode(recoveryCode);
+    // New codes are HMAC'd with the instance secret; fall back to the legacy
+    // unsalted SHA-256 digest so previously issued codes keep working.
     const recovery = db
       .prepare(
-        'SELECT * FROM recovery_codes WHERE user_id = ? AND code_hash = ? AND used_at IS NULL LIMIT 1',
+        `SELECT * FROM recovery_codes
+         WHERE user_id = ? AND used_at IS NULL AND code_hash IN (?, ?)
+         LIMIT 1`,
       )
-      .get(user.id, sha256(normalized));
+      .get(user.id, recoveryCodeHash(normalized), sha256(normalized));
     if (recovery) {
-      db.prepare('UPDATE recovery_codes SET used_at = ? WHERE id = ?').run(nowIso(), recovery.id);
-      verified = true;
+      const claimed = db
+        .prepare('UPDATE recovery_codes SET used_at = ? WHERE id = ? AND used_at IS NULL')
+        .run(nowIso(), recovery.id);
+      verified = Number(claimed.changes) === 1;
     }
   } else if (user.two_factor_enabled && user.two_factor_secret) {
-    verified = verifyTotp(user.two_factor_secret, code);
+    const step = verifyTotpStep(totpSecret(user), code);
+    if (step !== null) verified = claimTotpStep(user.id, step);
   }
 
   if (!verified) {
@@ -368,7 +476,7 @@ authRouter.post('/2fa/verify', (req, res) => {
       res.status(429).json({ error: 'too many two-factor attempts, sign in again later' });
       return;
     }
-    db.prepare('UPDATE login_challenges SET attempts = attempts + 1 WHERE id = ?').run(challenge.id);
+    recordTwoFactorFailure(user.id);
     authLog.warn('two-factor verification failed', {
       userId: user.id,
       attempts: Number(challenge.attempts) + 1,
@@ -388,7 +496,12 @@ authRouter.post('/2fa/verify', (req, res) => {
 authRouter.post('/logout', (req, res) => {
   const cookies = parseCookies(req.headers.cookie);
   deleteSession(cookies[config.sessionCookie]);
-  res.clearCookie(config.sessionCookie, { path: '/' });
+  res.clearCookie(config.sessionCookie, {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: secureCookies(req),
+  });
   res.json({ ok: true });
 });
 
@@ -400,21 +513,26 @@ authRouter.get('/me', (req, res) => {
   res.json({ user: publicUser(req.user), authType: req.authType });
 });
 
-authRouter.post('/password', requireSession, (req, res) => {
+authRouter.post('/password', requireSession, async (req, res) => {
   const currentPassword = String(req.body?.currentPassword || '');
   const newPassword = String(req.body?.newPassword || '');
   if (newPassword.length < 8) {
     res.status(400).json({ error: 'new password must be at least 8 characters' });
     return;
   }
+  if (newPassword.length > MAX_PASSWORD_LENGTH || currentPassword.length > MAX_PASSWORD_LENGTH) {
+    res.status(400).json({ error: `passwords must be at most ${MAX_PASSWORD_LENGTH} characters` });
+    return;
+  }
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
-  if (!user || !verifyPassword(currentPassword, user.password_hash)) {
+  if (!user || !(await verifyPasswordAsync(currentPassword, user.password_hash))) {
     res.status(401).json({ error: 'current password is incorrect' });
     return;
   }
+  const nextHash = await hashPasswordAsync(newPassword);
   db.prepare(
     'UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?',
-  ).run(hashPassword(newPassword), nowIso(), user.id);
+  ).run(nextHash, nowIso(), user.id);
   const cookies = parseCookies(req.headers.cookie);
   deleteUserSessions(user.id, cookies[config.sessionCookie]);
   db.prepare('DELETE FROM api_tokens WHERE user_id = ?').run(user.id);
@@ -456,7 +574,7 @@ authRouter.post('/2fa/setup', requireSession, async (req, res, next) => {
     }
     const secret = generateTotpSecret();
     db.prepare('UPDATE users SET two_factor_secret = ?, updated_at = ? WHERE id = ?').run(
-      secret,
+      encryptSecret(secret, config.secret),
       nowIso(),
       user.id,
     );
@@ -483,7 +601,10 @@ authRouter.post('/2fa/enable', requireSession, (req, res) => {
     res.status(400).json({ error: 'start two-factor setup first' });
     return;
   }
-  if (!verifyTotp(user.two_factor_secret, code)) {
+  // This route runs inside an authenticated session and the secret is not yet
+  // active, so a matched step is validated but does not advance the login
+  // replay counter.
+  if (verifyTotpStep(totpSecret(user), code) === null) {
     res.status(400).json({ error: 'invalid authenticator code' });
     return;
   }
@@ -493,7 +614,12 @@ authRouter.post('/2fa/enable', requireSession, (req, res) => {
     'INSERT INTO recovery_codes (id, user_id, code_hash, created_at) VALUES (?, ?, ?, ?)',
   );
   for (const recovery of codes) {
-    insert.run(randomId(8), user.id, sha256(normalizeRecoveryCode(recovery)), nowIso());
+    insert.run(
+      randomId(8),
+      user.id,
+      recoveryCodeHash(normalizeRecoveryCode(recovery)),
+      nowIso(),
+    );
   }
   db.prepare('UPDATE users SET two_factor_enabled = 1, updated_at = ? WHERE id = ?').run(
     nowIso(),
@@ -503,7 +629,7 @@ authRouter.post('/2fa/enable', requireSession, (req, res) => {
   res.json({ ok: true, recoveryCodes: codes });
 });
 
-authRouter.post('/2fa/disable', requireSession, (req, res) => {
+authRouter.post('/2fa/disable', requireSession, async (req, res) => {
   const password = String(req.body?.password || '');
   const code = String(req.body?.code || '');
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
@@ -511,11 +637,17 @@ authRouter.post('/2fa/disable', requireSession, (req, res) => {
     res.status(400).json({ error: 'two-factor authentication is not enabled' });
     return;
   }
-  if (!verifyPassword(password, user.password_hash)) {
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    res.status(400).json({ error: `passwords must be at most ${MAX_PASSWORD_LENGTH} characters` });
+    return;
+  }
+  if (!(await verifyPasswordAsync(password, user.password_hash))) {
     res.status(401).json({ error: 'password is incorrect' });
     return;
   }
-  if (!verifyTotp(user.two_factor_secret, code)) {
+  // Disabling only requires a currently valid step; it must not consume the
+  // step that a fresh sign-in would use, so no replay counter update here.
+  if (verifyTotpStep(totpSecret(user), code) === null) {
     res.status(400).json({ error: 'invalid authenticator code' });
     return;
   }
@@ -592,6 +724,17 @@ authRouter.post('/passkeys/verify', requireSession, async (req, res, next) => {
       res.status(400).json({ error: 'registration challenge expired' });
       return;
     }
+    // Consume the challenge atomically before verification so a concurrent
+    // request cannot reuse the same registration challenge.
+    const consumed = db
+      .prepare(
+        "DELETE FROM webauthn_challenges WHERE id = ? AND type = 'registration' AND expires_at > ?",
+      )
+      .run(challengeId, Date.now());
+    if (Number(consumed.changes) !== 1) {
+      res.status(400).json({ error: 'registration challenge expired' });
+      return;
+    }
     const { rpID, origin } = rpInfo(req);
     const verification = await verifyRegistrationResponse({
       response: req.body?.response,
@@ -619,7 +762,6 @@ authRouter.post('/passkeys/verify', requireSession, async (req, res, next) => {
       JSON.stringify(credential.transports || []),
       nowIso(),
     );
-    db.prepare('DELETE FROM webauthn_challenges WHERE id = ?').run(challenge.id);
     authLog.info('passkey registered', { userId: req.user.id, name });
     res.status(201).json({ ok: true });
   } catch (error) {
@@ -641,6 +783,13 @@ authRouter.delete('/passkeys/:id', requireSession, (req, res) => {
 
 authRouter.post('/passkeys/authenticate/options', async (req, res, next) => {
   try {
+    const ip = clientIp(req);
+    if (!rateLimitAllowed('passkey-options', ip, 60)) {
+      authLog.warn('passkey options rate limited', { ip });
+      res.status(429).json({ error: 'too many attempts, try again later' });
+      return;
+    }
+    recordRateLimit('passkey-options', ip);
     const { rpID } = rpInfo(req);
     const options = await generateAuthenticationOptions({
       rpID,
@@ -670,6 +819,16 @@ authRouter.post('/passkeys/authenticate/verify', async (req, res, next) => {
       .prepare("SELECT * FROM webauthn_challenges WHERE id = ? AND type = 'authentication'")
       .get(challengeId);
     if (!challenge || Number(challenge.expires_at) <= Date.now()) {
+      res.status(400).json({ error: 'passkey challenge expired' });
+      return;
+    }
+    // Consume the authentication challenge before verification to block replay.
+    const consumed = db
+      .prepare(
+        "DELETE FROM webauthn_challenges WHERE id = ? AND type = 'authentication' AND expires_at > ?",
+      )
+      .run(challengeId, Date.now());
+    if (Number(consumed.changes) !== 1) {
       res.status(400).json({ error: 'passkey challenge expired' });
       return;
     }
@@ -709,7 +868,6 @@ authRouter.post('/passkeys/authenticate/verify', async (req, res, next) => {
       nowIso(),
       passkey.id,
     );
-    db.prepare('DELETE FROM webauthn_challenges WHERE id = ?').run(challenge.id);
     authLog.info('passkey sign-in', { userId: user.id, ip: clientIp(req) });
     loginUser(req, res, user);
   } catch (error) {

@@ -73,6 +73,93 @@ export function extensionForMime(mime, fallback = 'bin') {
   return EXT_BY_MIME[String(mime).split(';')[0]] || sanitizeExt(fallback) || 'bin';
 }
 
+// Extensions for MIME types detected from file contents. Kept separate from
+// MIME_BY_EXT so sniffing does not change how declared uploads are named.
+const SNIFF_EXT_BY_MIME = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'application/pdf': 'pdf',
+  'application/zip': 'zip',
+  'application/x-executable': 'elf',
+  'application/x-msdownload': 'exe',
+  'application/x-mach-binary': 'macho',
+  'text/html': 'html',
+  'image/svg+xml': 'svg',
+  'application/xml': 'xml',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+};
+
+export function extensionForSniffedMime(mime) {
+  return SNIFF_EXT_BY_MIME[String(mime).split(';')[0]] || '';
+}
+
+/**
+ * Detect a file's real type from its leading bytes. This is intentionally a
+ * small, dependency-free check for the formats that matter to upload policy:
+ * it lets the blocked_file_types setting see through a spoofed extension or
+ * Content-Type header. Returns a MIME string or null when nothing matches.
+ */
+export function sniffMimeFromBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 2) return null;
+  const startsWith = (bytes, offset = 0) => {
+    if (buf.length < offset + bytes.length) return false;
+    for (let index = 0; index < bytes.length; index += 1) {
+      if (buf[offset + index] !== bytes[index]) return false;
+    }
+    return true;
+  };
+  const ascii = (value, offset = 0) => startsWith(Buffer.from(value, 'binary'), offset);
+
+  if (startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+  if (startsWith([0xff, 0xd8, 0xff])) return 'image/jpeg';
+  if (ascii('GIF87a') || ascii('GIF89a')) return 'image/gif';
+  if (ascii('RIFF') && ascii('WEBP', 8)) return 'image/webp';
+  if (ascii('%PDF-')) return 'application/pdf';
+  if (startsWith([0x50, 0x4b, 0x03, 0x04]) || startsWith([0x50, 0x4b, 0x05, 0x06]) || startsWith([0x50, 0x4b, 0x07, 0x08])) {
+    return 'application/zip';
+  }
+  if (startsWith([0x7f, 0x45, 0x4c, 0x46])) return 'application/x-executable';
+  if (ascii('MZ')) return 'application/x-msdownload';
+  if (
+    startsWith([0xfe, 0xed, 0xfa, 0xce]) ||
+    startsWith([0xce, 0xfa, 0xed, 0xfe]) ||
+    startsWith([0xfe, 0xed, 0xfa, 0xcf]) ||
+    startsWith([0xcf, 0xfa, 0xed, 0xfe])
+  ) {
+    return 'application/x-mach-binary';
+  }
+  if (startsWith([0x1a, 0x45, 0xdf, 0xa3])) return 'video/webm';
+  if (ascii('ftyp', 4)) return 'video/mp4';
+
+  // Text formats may have a BOM or leading whitespace before the marker.
+  let text = '';
+  try {
+    text = buf.toString('utf8').replace(/^\uFEFF/, '').trimStart().slice(0, 2048).toLowerCase();
+  } catch {
+    return null;
+  }
+  if (!text) return null;
+  if (text.includes('<svg') || (text.startsWith('<?xml') && text.includes('<svg'))) {
+    return 'image/svg+xml';
+  }
+  if (
+    text.startsWith('<!doctype html') ||
+    text.startsWith('<html') ||
+    text.startsWith('<head') ||
+    text.startsWith('<body') ||
+    text.startsWith('<script') ||
+    text.startsWith('<iframe') ||
+    text.startsWith('<div')
+  ) {
+    return 'text/html';
+  }
+  if (text.startsWith('<?xml')) return 'application/xml';
+  return null;
+}
+
 export function fileKind(mime = '', ext = '') {
   const type = String(mime).toLowerCase();
   if (type.startsWith('image/')) return 'image';

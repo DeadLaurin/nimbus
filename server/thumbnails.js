@@ -27,6 +27,32 @@ const VIDEO_EXTENSIONS = new Set([
 
 const warnedTools = new Set();
 
+// Bound how many ffmpeg/Ghostscript/sharp preview jobs run at once. Parallel
+// uploads otherwise spawn unbounded external processes and can exhaust CPU or
+// memory on small hosts.
+const MAX_CONCURRENT_JOBS = 2;
+let activeJobs = 0;
+const queuedJobs = [];
+
+export function withMediaSlot(task) {
+  return new Promise((resolve, reject) => {
+    const run = () => {
+      activeJobs += 1;
+      Promise.resolve()
+        .then(task)
+        .then(resolve, reject)
+        .finally(() => {
+          activeJobs -= 1;
+          const next = queuedJobs.shift();
+          if (next) next();
+        });
+    };
+    if (activeJobs < MAX_CONCURRENT_JOBS) run();
+    else queuedJobs.push(run);
+  });
+}
+
+
 function emptyDetails() {
   return { width: null, height: null, thumbnail: null, removedGps: 0 };
 }
@@ -74,7 +100,11 @@ async function toThumb(framePath, thumbPath) {
 }
 
 /** Grab a representative frame (about one second in, falling back to the start). */
-export async function videoDetails(filePath, id) {
+export function videoDetails(filePath, id) {
+  return withMediaSlot(() => generateVideoDetails(filePath, id));
+}
+
+async function generateVideoDetails(filePath, id) {
   const result = emptyDetails();
   const framePath = path.join(config.tmpDir, `${id}-frame.png`);
   const thumbPath = path.join(config.thumbsDir, `${id}.webp`);
@@ -127,7 +157,11 @@ export async function videoDetails(filePath, id) {
 }
 
 /** Render page one with Ghostscript, trim the page margins, then rasterize to WebP. */
-export async function pdfDetails(filePath, id) {
+export function pdfDetails(filePath, id) {
+  return withMediaSlot(() => generatePdfDetails(filePath, id));
+}
+
+async function generatePdfDetails(filePath, id) {
   const result = emptyDetails();
   const pagePath = path.join(config.tmpDir, `${id}-page.png`);
   const thumbPath = path.join(config.thumbsDir, `${id}.webp`);

@@ -11,6 +11,14 @@ services:
       NIMBUS_SECURE_COOKIES: ${NIMBUS_SECURE_COOKIES:-false}
     volumes:
       - nimbus-data:/app/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    pids_limit: 256
     restart: unless-stopped
     healthcheck:
       test:

@@ -10,6 +10,7 @@
  * Usage: node scripts/import-zipline.mjs /path/to/export.json [--dry-run]
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
@@ -352,7 +353,14 @@ if (!DRY) {
 }
 
 report.thumbnailsFailedSample = report.errors.slice(0, 20);
-fs.writeFileSync('/tmp/nimbus-import-report.json', JSON.stringify(report, null, 2));
+
+// The report contains temporary plaintext passwords: never write it to a
+// predictable /tmp path. Use a private 0700 directory and a 0600 exclusive file.
+const reportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nimbus-import-'));
+fs.chmodSync(reportDir, 0o700);
+const reportPath = path.join(reportDir, 'report.json');
+fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), { flag: 'wx', mode: 0o600 });
+fs.chmodSync(reportPath, 0o600);
 console.log('\n=== import report ===');
 console.log(
   JSON.stringify(
@@ -361,4 +369,12 @@ console.log(
     2,
   ),
 );
-console.log('report written to /tmp/nimbus-import-report.json');
+console.log(`\nreport written to ${reportPath}`);
+if (report.users.some((user) => user.password)) {
+  console.log(
+    'The report contains temporary passwords. Distribute them, then delete it:\n' +
+      `  shred -u ${JSON.stringify(reportPath)} && rmdir ${JSON.stringify(reportDir)}`,
+  );
+} else {
+  console.log(`Delete it when you are done with it:\n  rm -rf ${JSON.stringify(reportDir)}`);
+}

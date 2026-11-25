@@ -56,7 +56,7 @@ export function auditRequest(req, res, next) {
     const user = req.user || req.auditUser || null;
     const safePath = req.originalUrl
       .split('?')[0]
-      .replace(/\/api\/invites\/[^/]+\/register/, '/api/invites/[redacted]/register');
+      .replace(/\/api\/invites\/[^/?#\s]+/g, '/api/invites/[redacted]');
     const meta = {};
     if (req.authType) meta.authType = req.authType;
     if (req.originalUrl.startsWith('/api/auth/login') && req.body?.username) {

@@ -61,6 +61,7 @@ export const config = {
   logsDir,
   caddyDir,
   port: number(process.env.PORT, 3000),
+  host: String(process.env.HOST || process.env.NIMBUS_HOST || '').trim(),
   publicUrl: (process.env.PUBLIC_URL || '').replace(/\/+$/, ''),
   publicUploads: bool(process.env.NIMBUS_PUBLIC_UPLOADS, false),
   maxUploadBytes: number(process.env.NIMBUS_MAX_UPLOAD_BYTES, 100 * 1024 * 1024),

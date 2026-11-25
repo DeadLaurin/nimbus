@@ -2,8 +2,8 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { config } from './config.js';
 import { createSession, db, getSetting, getSettings, nowIso, publicUser } from './db.js';
-import { requireAdmin, sessionCookie } from './auth.js';
-import { hashPassword, randomId, randomToken } from './security.js';
+import { requireAdmin, rateLimitAllowed, recordRateLimit, sessionCookie } from './auth.js';
+import { hashPasswordAsync, MAX_PASSWORD_LENGTH, randomId, randomToken } from './security.js';
 import { publicBaseUrl } from './site.js';
 import { logger } from './logger.js';
 
@@ -111,7 +111,14 @@ invitePublicRouter.get('/:code', (req, res) => {
   });
 });
 
-invitePublicRouter.post('/:code/register', (req, res) => {
+invitePublicRouter.post('/:code/register', async (req, res) => {
+  const ip = String(req.ip || req.socket?.remoteAddress || '');
+  if (!rateLimitAllowed('invite-register', ip, 30)) {
+    inviteLog.warn('invite registration rate limited', { ip });
+    res.status(429).json({ error: 'too many attempts, try again later' });
+    return;
+  }
+  recordRateLimit('invite-register', ip);
   const code = normalizeCode(req.params.code);
   const invite = db.prepare('SELECT * FROM invites WHERE code = ?').get(code);
   if (!invite) {
@@ -135,6 +142,10 @@ invitePublicRouter.post('/:code/register', (req, res) => {
     res.status(400).json({ error: 'password must be at least 8 characters' });
     return;
   }
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    res.status(400).json({ error: `password must be at most ${MAX_PASSWORD_LENGTH} characters` });
+    return;
+  }
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
     res.status(400).json({ error: 'email address is invalid' });
     return;
@@ -145,6 +156,7 @@ invitePublicRouter.post('/:code/register', (req, res) => {
     return;
   }
   const settings = getSettings();
+  const passwordHash = await hashPasswordAsync(password);
   const userId = `usr_${crypto.randomBytes(9).toString('base64url')}`;
   const now = nowIso();
   db.exec('BEGIN IMMEDIATE');
@@ -178,7 +190,7 @@ invitePublicRouter.post('/:code/register', (req, res) => {
     ).run(
       userId,
       username,
-      hashPassword(password),
+      passwordHash,
       email || null,
       displayName || null,
       Number(settings.default_quota_bytes || config.storageQuotaBytes),
@@ -205,6 +217,7 @@ invitePublicRouter.post('/:code/register', (req, res) => {
   sessionCookie(
     res,
     createSession(user.id, req.headers['user-agent'], req.ip || ''),
+    req,
   );
   inviteLog.info('invite registration completed', {
     inviteId: invite.id,

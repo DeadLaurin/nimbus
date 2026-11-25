@@ -947,6 +947,16 @@ adminRouter.patch('/settings', (req, res) => {
 
 // ---- Audit trail ---------------------------------------------------------
 
+// Malformed audit metadata must never fail the whole audit listing.
+function parseAuditMeta(raw) {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return { raw: String(raw).slice(0, 2000) };
+  }
+}
+
 adminRouter.get('/audit', (req, res) => {
   const { page, limit } = parsePage({ ...req.query, limit: req.query.limit || 50 });
   const q = String(req.query.q || '').trim();
@@ -987,7 +997,7 @@ adminRouter.get('/audit', (req, res) => {
       targetId: row.target_id,
       ip: row.ip,
       userAgent: row.user_agent,
-      meta: row.meta ? JSON.parse(row.meta) : null,
+      meta: parseAuditMeta(row.meta),
       createdAt: row.created_at,
     })),
     total,
