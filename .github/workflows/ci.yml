@@ -23,6 +23,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
+      # The Dockerfile installs these for video poster frames and PDF first-page
+      # previews. Without them the two preview tests skip themselves, so CI went
+      # green while silently never touching either feature.
+      - name: Install preview tooling
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg ghostscript
       - run: npx tsc --noEmit
       - run: npm test
       - run: npm run build

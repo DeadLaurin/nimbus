@@ -70,6 +70,24 @@ jobs:
             dist server scripts assets docs deploy \
             package.json package-lock.json Dockerfile compose.yaml install.sh uninstall.sh \
             README.md CHANGELOG.md SECURITY.md .env.example
+      - name: Extract release notes from the changelog
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # The `## [1.8.0] - 2026-11-25` section, up to the next release heading.
+          # `--generate-notes` only ever produced "Full Changelog: <link>" here,
+          # so every release page was blank while CHANGELOG.md held the real notes.
+          awk -v heading="## [${VERSION}]" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md | sed -e '/./,$!d' > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "::warning::CHANGELOG.md has no section for ${VERSION}."
+            printf '_No changelog entry for this release._\n' > release-notes.md
+          fi
+          cat release-notes.md
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -79,11 +97,11 @@ jobs:
           if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
             gh release create "${TAG}" "nimbus-${TAG}.tar.gz" \
               --title "Nimbus ${TAG}" \
-              --generate-notes
+              --notes-file release-notes.md
           else
             gh release create "${TAG}" "nimbus-${TAG}.tar.gz" \
               --title "Nimbus ${TAG}" \
-              --generate-notes \
+              --notes-file release-notes.md \
               --target "${GITHUB_SHA}"
           fi
 
