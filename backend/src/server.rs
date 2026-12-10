@@ -272,8 +272,6 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
     tokio::spawn(crate::upload::prune_partials(state.clone()));
     tokio::spawn(crate::ops::jobs::run(state.clone()));
     tokio::spawn(crate::ops::backups::scheduler(state.clone()));
-    tokio::spawn(crate::ops::updater::scheduler(state.clone()));
-    tokio::spawn(crate::ops::updater::reconcile_on_boot(state.clone()));
     tokio::spawn(crate::ops::caddy::ensure_on_boot(state.clone()));
     let app = Router::new()
         .route("/api/health", get(|State(app): State<App>| async move {
