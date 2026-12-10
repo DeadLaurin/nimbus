@@ -8,7 +8,8 @@ import { buildCaddyfile, normalizeCaddyDomain } from '../server/caddy.js';
 import { generateTotp } from '../server/totp.js';
 
 const port = 3942;
-const base = `http://127.0.0.1:${port}`;
+const rustBinary = process.env.NIMBUS_TEST_BIN;
+const base = `http://${rustBinary ? 'localhost' : '127.0.0.1'}:${port}`;
 let server;
 let dataDir;
 let logs = '';
@@ -65,10 +66,13 @@ function auth(cookie, extra = {}) {
 
 before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'nimbus-v2-test-'));
-  server = spawn(process.execPath, ['server/index.js'], {
+  const executable = rustBinary ? path.resolve(rustBinary) : process.execPath;
+  const args = rustBinary ? ['serve'] : ['server/index.js'];
+  server = spawn(executable, args, {
     cwd: path.resolve(import.meta.dirname, '..'),
     env: {
       ...process.env,
+      HOST: '127.0.0.1',
       PORT: String(port),
       DATA_DIR: dataDir,
       PUBLIC_URL: base,

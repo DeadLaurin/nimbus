@@ -54,6 +54,16 @@ export const api = {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   },
+  put<T>(path: string, body: unknown) {
+    return request<T>(path, { method: 'PUT', body: JSON.stringify(body) });
+  },
+  putFile<T>(path: string, file: File) {
+    return request<T>(path, {
+      method: 'PUT',
+      body: file,
+      headers: { 'Content-Type': file.type || 'application/octet-stream', 'If-None-Match': '*' },
+    });
+  },
   patch<T>(path: string, body?: unknown) {
     return request<T>(path, {
       method: 'PATCH',
@@ -78,6 +88,7 @@ function uploadHeaders(file: File, options: UploadOptions) {
     'x-zipline-format': options.filenameMode === 'original' ? 'name' : 'random',
     'x-nimbus-strip-metadata': options.stripMetadata === false ? 'false' : 'true',
   };
+  if (options.encrypt !== undefined) headers['x-nimbus-encrypt'] = String(options.encrypt);
   if (options.deletesAt) headers['x-zipline-deletes-at'] = options.deletesAt;
   if (options.maxViews && options.maxViews > 0) {
     headers['x-zipline-max-views'] = String(options.maxViews);

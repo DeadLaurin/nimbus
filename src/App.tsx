@@ -34,6 +34,8 @@ import { copyText } from './lib/utils';
 
 const AdminPage = lazy(() => import('./pages/AdminPage').then((module) => ({ default: module.AdminPage })));
 
+const StoragePage = lazy(() => import('./pages/StoragePage'));
+
 const PAGE_SIZE = 24;
 /** Background library refresh cadence while the tab is visible. */
 const QUIET_REFRESH_MS = 45_000;
@@ -61,7 +63,7 @@ type ConfirmTarget =
 
 function readRoute(): Route {
   const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0];
-  if (['home', 'library', 'links', 'reports', 'api', 'settings', 'admin', 'status'].includes(raw)) return raw as Route;
+  if (['home', 'library', 'links', 'reports', 'api', 'settings', 'admin', 'status', 'storage'].includes(raw)) return raw as Route;
   return 'home';
 }
 
@@ -719,6 +721,7 @@ function NimbusApp() {
         user={user}
         route={route}
         declutter={declutter}
+        storageEnabled={bootstrap?.storageEnabled}
         siteName={bootstrap?.name || 'Nimbus'}
         onNavigate={navigate}
         onUpload={() => {
@@ -826,6 +829,15 @@ function NimbusApp() {
           />
         ) : null}
 
+        {route === 'storage' && bootstrap?.storageEnabled ? (
+          <Suspense fallback={<SpinnerBlock label="Loading Vault storage…" />}>
+            <StoragePage user={user} baseUrl={bootstrap.siteUrl || window.location.origin} />
+          </Suspense>
+        ) : null}
+        {route === 'storage' && !bootstrap?.storageEnabled ? (
+          <div className="mx-auto max-w-6xl px-4 py-8 text-sm text-muted-foreground">Vault storage is disabled.</div>
+        ) : null}
+
         {route === 'settings' ? (
           <SettingsPage
             user={user}
@@ -841,6 +853,7 @@ function NimbusApp() {
             onUpdateFolder={updateFolder}
             onUpdatePreferences={updatePreferences}
             onOpenAdmin={() => navigate('admin')}
+            onStorageSettingsChanged={refreshBootstrap}
             apiBaseUrl={bootstrap?.siteUrl || window.location.origin}
             tokens={tokens}
             tokensLoading={tokensLoading}
@@ -878,6 +891,7 @@ function NimbusApp() {
         chunkSize={bootstrap?.chunkSize || 4 * 1024 * 1024}
         maxUploadBytes={user.maxUploadBytes || bootstrap?.maxUploadBytes || 100 * 1024 * 1024}
         defaults={user.preferences}
+        supportsEncryption={bootstrap?.encryptedUploads}
         onClose={() => {
           setUploadOpen(false);
           setUploadFiles([]);

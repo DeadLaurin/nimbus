@@ -73,6 +73,7 @@ export function SettingsPage({
   onUpdateFolder,
   onUpdatePreferences,
   onOpenAdmin,
+  onStorageSettingsChanged,
   apiBaseUrl,
   tokens,
   tokensLoading,
@@ -94,6 +95,7 @@ export function SettingsPage({
   onUpdateFolder: (folder: Folder, changes: Record<string, unknown>) => Promise<Folder>;
   onUpdatePreferences: (preferences: Partial<UserPreferences>) => Promise<UserPreferences>;
   onOpenAdmin: () => void;
+  onStorageSettingsChanged: () => Promise<void>;
   apiBaseUrl: string;
   tokens: ApiToken[];
   tokensLoading: boolean;
@@ -103,6 +105,20 @@ export function SettingsPage({
   chunkSize: number;
 }) {
   const { notify } = useToast();
+  const [storageBusy, setStorageBusy] = useState(false);
+
+  async function toggleVaultStorage(enabled: boolean) {
+    setStorageBusy(true);
+    try {
+      await api.put('/api/storage/settings', { enabled });
+      await onStorageSettingsChanged();
+    } catch (caught) {
+      notify({ title: 'Vault settings could not be saved', description: caught instanceof Error ? caught.message : undefined, tone: 'error' });
+    } finally {
+      setStorageBusy(false);
+    }
+  }
+
   const [tab, setTab] = useState<SettingsTab>(() => {
     const requested = new URLSearchParams(window.location.hash.split('?')[1] || '').get('tab');
     return ['account', 'usage', 'reports', 'api', 'defaults', 'security', 'folders'].includes(String(requested))
@@ -134,6 +150,7 @@ export function SettingsPage({
   const [compression, setCompression] = useState(user.preferences.compress_images || 'off');
   const [filenameMode, setFilenameMode] = useState(user.preferences.filename_mode || 'random');
   const [stripMetadata, setStripMetadata] = useState(user.preferences.strip_metadata !== false);
+  const [encryptUploads, setEncryptUploads] = useState(user.preferences.encrypt_uploads === true);
   const [defaultsBusy, setDefaultsBusy] = useState(false);
   const [defaultsMessage, setDefaultsMessage] = useState('');
   const [declutterBusy, setDeclutterBusy] = useState(false);
@@ -197,6 +214,7 @@ export function SettingsPage({
     setCompression(user.preferences.compress_images || 'off');
     setFilenameMode(user.preferences.filename_mode || 'random');
     setStripMetadata(user.preferences.strip_metadata !== false);
+    setEncryptUploads(user.preferences.encrypt_uploads === true);
   }, [user]);
 
   useEffect(() => {
@@ -276,6 +294,7 @@ export function SettingsPage({
         compress_images: compression,
         filename_mode: filenameMode,
         strip_metadata: stripMetadata,
+        ...(bootstrap?.encryptedUploads ? { encrypt_uploads: encryptUploads } : {}),
       });
       setDefaultsMessage('Upload defaults saved.');
     } catch (caught) {
@@ -564,7 +583,17 @@ export function SettingsPage({
         ]}
       />
 
-      {tab === 'account' ? (
+      {tab === 'account' && user.role === 'admin' && bootstrap?.vaultStorage ? (
+          <div className="glass-card mb-4 flex items-center justify-between gap-4 rounded-2xl p-4">
+            <div>
+              <p className="text-sm font-semibold">Vault storage</p>
+              <p className="text-xs text-muted-foreground">Allow members with Vault access to browse files and connect WebDAV clients.</p>
+            </div>
+            <Switch checked={Boolean(bootstrap.storageEnabled)} disabled={storageBusy} label="Enable Vault storage" onCheckedChange={(enabled) => void toggleVaultStorage(enabled)} />
+          </div>
+        ) : null}
+
+        {tab === 'account' ? (
         <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
           <section className="glass-card rounded-2xl">
             <SectionHeader icon={UserRound} title="Profile" subtitle="How you appear inside Nimbus." />
@@ -821,6 +850,12 @@ export function SettingsPage({
                   </span>
                   <Switch checked={stripMetadata} onCheckedChange={setStripMetadata} label="Strip metadata by default" />
                 </label>
+                {bootstrap?.encryptedUploads ? (
+                  <label className="flex items-center justify-between gap-3 rounded-lg border border-border/40 bg-input/20 px-3 py-2.5 sm:col-span-2">
+                    <span className="text-xs font-medium">Encrypt new uploads at rest</span>
+                    <Switch checked={encryptUploads} onCheckedChange={setEncryptUploads} label="Encrypt new uploads at rest" />
+                  </label>
+                ) : null}
               </div>
               {defaultsMessage ? (
                 <p className="rounded-md border border-border/40 bg-input/20 px-3 py-2 text-xs text-muted-foreground">

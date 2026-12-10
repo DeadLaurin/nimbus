@@ -9,6 +9,7 @@ export interface UserPreferences {
   compress_images: 'off' | 'balanced' | 'small';
   filename_mode: 'random' | 'original';
   strip_metadata: boolean;
+  encrypt_uploads?: boolean;
 }
 
 export interface User {
@@ -32,6 +33,9 @@ export interface User {
 }
 
 export interface Bootstrap {
+  storageEnabled?: boolean;
+  vaultStorage?: boolean;
+  encryptedUploads?: boolean;
   name: string;
   version: string;
   setupRequired: boolean;
@@ -238,6 +242,7 @@ export interface UploadOptions {
   folderId?: string | null;
   filenameMode?: 'random' | 'original';
   stripMetadata?: boolean;
+  encrypt?: boolean;
   compress?: 'off' | 'balanced' | 'small';
 }
 

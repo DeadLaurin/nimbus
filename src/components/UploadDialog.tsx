@@ -50,6 +50,7 @@ export function UploadDialog({
   chunkSize,
   maxUploadBytes,
   defaults,
+  supportsEncryption,
   onClose,
   onComplete,
 }: {
@@ -59,6 +60,7 @@ export function UploadDialog({
   chunkSize: number;
   maxUploadBytes: number;
   defaults: UserPreferences;
+  supportsEncryption?: boolean;
   onClose: () => void;
   onComplete: (files: FileItem[]) => void;
 }) {
@@ -69,6 +71,7 @@ export function UploadDialog({
   const [folderId, setFolderId] = useState('');
   const [filenameMode, setFilenameMode] = useState<'random' | 'original'>('random');
   const [stripMetadata, setStripMetadata] = useState(true);
+  const [encrypt, setEncrypt] = useState(false);
   const [compress, setCompress] = useState<'off' | 'balanced' | 'small'>('off');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -92,6 +95,7 @@ export function UploadDialog({
     setFolderId(defaults.default_folder_id || '');
     setFilenameMode(defaults.filename_mode === 'original' ? 'original' : 'random');
     setStripMetadata(defaults.strip_metadata !== false);
+    setEncrypt(defaults.encrypt_uploads === true);
     setCompress(['balanced', 'small'].includes(defaults.compress_images) ? defaults.compress_images : 'off');
   }, [open, initialFiles, defaults]);
 
@@ -136,6 +140,7 @@ export function UploadDialog({
       folderId: folderId || null,
       filenameMode,
       stripMetadata,
+      encrypt: supportsEncryption ? encrypt : undefined,
       compress,
     };
     const uploaded: FileItem[] = [];
@@ -486,6 +491,18 @@ export function UploadDialog({
             aria-label="Strip metadata from uploaded images"
           />
         </label>
+        {supportsEncryption ? (
+          <label className="flex items-center justify-between gap-3 self-end rounded-lg border border-border/40 bg-input/20 px-3 py-2.5">
+            <span className="text-xs font-medium">Encrypt files at rest</span>
+            <input
+              type="checkbox"
+              checked={encrypt}
+              onChange={(event) => setEncrypt(event.target.checked)}
+              disabled={busy}
+              className="size-4 accent-[var(--primary)]"
+            />
+          </label>
+        ) : null}
       </div>
     </Modal>
   );

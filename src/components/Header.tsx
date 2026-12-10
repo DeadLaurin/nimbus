@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   CloudUpload,
+  HardDrive,
   House,
   Images,
   Link2,
@@ -15,12 +16,13 @@ import type { User } from '../lib/types';
 import { cn } from '../lib/utils';
 import { Badge, Button } from './ui';
 
-export type Route = 'home' | 'library' | 'links' | 'reports' | 'api' | 'settings' | 'admin' | 'status';
+export type Route = 'home' | 'library' | 'links' | 'reports' | 'api' | 'settings' | 'admin' | 'status' | 'storage';
 
 const navigation: { route: Route; label: string; icon: typeof Images; adminOnly?: boolean }[] = [
   { route: 'home', label: 'Upload', icon: House },
   { route: 'library', label: 'Library', icon: Images },
   { route: 'links', label: 'Short links', icon: Link2 },
+  { route: 'storage', label: 'Storage', icon: HardDrive },
   { route: 'admin', label: 'Admin', icon: ShieldCheck, adminOnly: true },
 ];
 
@@ -28,6 +30,7 @@ export function Header({
   user,
   route,
   declutter,
+  storageEnabled,
   siteName,
   onNavigate,
   onUpload,
@@ -36,6 +39,7 @@ export function Header({
   user: User;
   route: Route;
   declutter: boolean;
+  storageEnabled?: boolean;
   siteName: string;
   onNavigate: (route: Route) => void;
   onUpload: () => void;
@@ -43,7 +47,7 @@ export function Header({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const items = navigation.filter((item) => (!item.adminOnly || user.role === 'admin') && (!declutter || ['home', 'library'].includes(item.route)));
+  const items = navigation.filter((item) => (item.route !== 'storage' || storageEnabled) && (!item.adminOnly || user.role === 'admin') && (!declutter || ['home', 'library'].includes(item.route)));
 
   useEffect(() => {
     function close(event: MouseEvent) {
@@ -147,6 +151,9 @@ export function Header({
                 <div className="py-1">
                   <MenuButton icon={House} label="Upload home" onClick={() => onNavigate('home')} />
                   <MenuButton icon={Images} label="Library" onClick={() => onNavigate('library')} />
+                  {storageEnabled && declutter ? (
+                    <MenuButton icon={HardDrive} label="Storage" onClick={() => { setMenuOpen(false); onNavigate('storage'); }} />
+                  ) : null}
                   <MenuButton icon={Settings} label="Account settings" onClick={() => onNavigate('settings')} />
                   {user.role === 'admin' ? (
                     <MenuButton icon={ShieldCheck} label="Admin console" onClick={() => onNavigate('admin')} />
@@ -172,6 +179,7 @@ export function Header({
           : [
               { route: 'home' as Route, label: 'Upload', icon: House },
               { route: 'library' as Route, label: 'Library', icon: Images },
+              ...(storageEnabled ? [{ route: 'storage' as Route, label: 'Storage', icon: HardDrive }] : []),
               ...(user.role === 'admin' ? [{ route: 'admin' as Route, label: 'Admin', icon: ShieldCheck }] : []),
               { route: 'settings' as Route, label: 'Account', icon: Settings },
             ]
