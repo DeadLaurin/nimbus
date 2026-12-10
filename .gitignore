@@ -1,8 +1,10 @@
 node_modules
 dist
 data
+/nimbus
 .env*
-!.env.example
+!/nimbus
+.env.example
 .npm-cache
 .run
 *.log

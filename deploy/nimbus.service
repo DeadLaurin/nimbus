@@ -12,6 +12,7 @@ Type=simple
 User=nimbus
 Group=nimbus
 WorkingDirectory=/opt/nimbus
+Environment=HOST=0.0.0.0
 Environment=DATA_DIR=/var/lib/nimbus
 Environment=NIMBUS_LOG_LEVEL=info
 EnvironmentFile=-/opt/nimbus/.env
