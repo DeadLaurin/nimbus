@@ -146,7 +146,7 @@ test('Rust verifies Silo ciphertext and stages tracked and S3-only objects', {
   await writeFile(path.join(data, '.nimbus-secret'), 'fixture-nimbus-key', { mode: 0o600 });
   const nimbus = new DatabaseSync(dbFilename);
   t.after(() => nimbus.close());
-  nimbus.exec(await readFile(new URL('../server/schema.sql', import.meta.url), 'utf8'));
+  nimbus.exec(await readFile(new URL('../backend/src/schema.sql', import.meta.url), 'utf8'));
   for (const [id, role] of [['owner', 'admin'], ['reader', 'user'], ['outsider', 'user']]) {
     const now = new Date().toISOString();
     nimbus.prepare("INSERT INTO users (id,username,password_hash,role,created_at) VALUES (?,?,?, ?,?)")

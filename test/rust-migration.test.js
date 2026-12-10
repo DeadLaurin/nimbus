@@ -20,27 +20,53 @@ test('Rust serves migrated Node credentials and public URLs with the source unav
   const source = path.join(root, 'offline-copy');
   const destination = path.join(root, 'destination');
   const nodeSeed = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import crypto from 'node:crypto';
+    import fs from 'node:fs';
     import path from 'node:path';
-    import { config } from './server/config.js';
-    import { db, nowIso } from './server/db.js';
-    import { encryptSecret, hashPassword, sha256 } from './server/security.js';
-    const now = nowIso();
-    const totp = encryptSecret('JBSWY3DPEHPK3PXP', config.secret);
-    db.prepare(\"INSERT INTO users (id, username, password_hash, role, created_at, avatar, two_factor_enabled, two_factor_secret) VALUES ('owner', 'owner', ?, 'admin', ?, 'avatar.webp', 1, ?)\")
+    import { DatabaseSync } from 'node:sqlite';
+
+    const dataDir = process.env.DATA_DIR;
+    for (const dir of ['uploads', 'thumbnails', 'frames', 'avatars', 'partials', 'backups', 'tmp', 'caddy', 'logs']) {
+      fs.mkdirSync(path.join(dataDir, dir), { recursive: true });
+    }
+    const secret = crypto.randomBytes(32).toString('base64url');
+    fs.writeFileSync(path.join(dataDir, '.nimbus-secret'), secret, { mode: 0o600 });
+
+    const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+    const hashPassword = (pw) => {
+      const salt = crypto.randomBytes(16).toString('hex');
+      const derived = crypto.scryptSync(pw, salt, 64).toString('hex');
+      return 'scrypt$' + salt + '$' + derived;
+    };
+    const encryptSecret = (plain, sec) => {
+      const key = crypto.createHash('sha256').update(sec).digest();
+      const iv = crypto.randomBytes(12);
+      const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+      const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+      const tag = cipher.getAuthTag();
+      return 'enc:v1:' + iv.toString('base64url') + ':' + tag.toString('base64url') + ':' + enc.toString('base64url');
+    };
+
+    const db = new DatabaseSync(path.join(dataDir, 'nimbus.db'));
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    db.exec(fs.readFileSync('backend/src/schema.sql', 'utf8'));
+    const now = new Date().toISOString();
+    const totp = encryptSecret('JBSWY3DPEHPK3PXP', secret);
+    db.prepare("INSERT INTO users (id, username, password_hash, role, created_at, avatar, two_factor_enabled, two_factor_secret) VALUES ('owner', 'owner', ?, 'admin', ?, 'avatar.webp', 1, ?)")
       .run(hashPassword('fixture-password'), now, totp);
-    db.prepare(\"INSERT INTO api_tokens (id, user_id, name, token_hash, prefix, created_at) VALUES ('token', 'owner', 'fixture', ?, 'nmb_test', ?)\")
+    db.prepare("INSERT INTO api_tokens (id, user_id, name, token_hash, prefix, created_at) VALUES ('token', 'owner', 'fixture', ?, 'nmb_test', ?)")
       .run(sha256('nmb_test_fixture'), now);
-    db.prepare(\"INSERT INTO files (id, user_id, name, mime, size, path, thumbnail, frame_image, created_at) VALUES ('file', 'owner', 'example.txt', 'text/plain', 6, ?, ?, ?, ?)\")
-      .run(path.join(config.uploadsDir, 'example.txt'), path.join(config.thumbsDir, 'thumb.webp'), path.join(config.framesDir, 'frame.webp'), now);
-    db.prepare(\"INSERT INTO partial_uploads (id, user_id, token_hash, filename, mime, total, received, path, headers, created_at, expires_at) VALUES ('partial', 'owner', ?, 'next.txt', 'text/plain', 12, 6, ?, '{}', ?, ?)\")
-      .run(sha256('pc_fixture'), path.join(config.partialsDir, 'pending.part'), now, Date.now() + 1800000);
+    db.prepare("INSERT INTO files (id, user_id, name, mime, size, path, thumbnail, frame_image, created_at) VALUES ('file', 'owner', 'example.txt', 'text/plain', 6, ?, ?, ?, ?)")
+      .run(path.join(dataDir, 'uploads', 'example.txt'), path.join(dataDir, 'thumbnails', 'thumb.webp'), path.join(dataDir, 'frames', 'frame.webp'), now);
+    db.prepare("INSERT INTO partial_uploads (id, user_id, token_hash, filename, mime, total, received, path, headers, created_at, expires_at) VALUES ('partial', 'owner', ?, 'next.txt', 'text/plain', 12, 6, ?, '{}', ?, ?)")
+      .run(sha256('pc_fixture'), path.join(dataDir, 'partials', 'pending.part'), now, Date.now() + 1800000);
     db.prepare("INSERT INTO recovery_codes (id,user_id,code_hash,created_at) VALUES ('recovery','owner',?,?)")
       .run(sha256('1234567890ABCDEF'), now);
     db.prepare("INSERT INTO folders (id,user_id,name,is_public,public_upload_enabled,public_upload_token,created_at) VALUES ('gallery','owner','Fixture gallery',1,1,'fixture-drop',?)")
       .run(now);
     db.prepare("UPDATE files SET folder_id='gallery' WHERE id='file'").run();
     db.prepare("INSERT INTO files (id,user_id,name,mime,size,path,created_at,protected,password_hash,max_views) VALUES ('protected','owner','private.txt','text/plain',7,?,?,1,?,1)")
-      .run(path.join(config.uploadsDir,'private.txt'),now,hashPassword('link-password'));
+      .run(path.join(dataDir, 'uploads', 'private.txt'), now, hashPassword('link-password'));
     db.prepare("INSERT INTO short_links (id,code,url,user_id,created_at,max_clicks) VALUES ('short','fixture','https://example.test/keep','owner',?,1)").run(now);
     db.close();
   `], { env: { ...process.env, DATA_DIR: original, NIMBUS_SECRET: '' }, encoding: 'utf8' });
@@ -55,7 +81,7 @@ test('Rust serves migrated Node credentials and public URLs with the source unav
     'partials/pending.part': 'chunk!',
     'backups/old.tar.gz': 'existing backup',
   };
-  await mkdir(path.join(original, 'avatars'));
+  await mkdir(path.join(original, 'avatars'), { recursive: true });
   for (const [file, contents] of Object.entries(files)) {
     await writeFile(path.join(original, file), contents);
   }

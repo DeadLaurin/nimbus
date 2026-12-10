@@ -1578,7 +1578,7 @@ pub fn restore_archive(
         {
             let mut staged = Connection::open(&staged_db_path)?;
             staged.pragma_update(None, "journal_mode", "WAL")?;
-            staged.execute_batch(include_str!("../../../server/schema.sql"))?;
+            staged.execute_batch(include_str!("../schema.sql"))?;
             database::ensure_upload_schema(&mut staged)?;
             crate::vaults::init(&staged)?;
             staged.pragma_update(None, "foreign_keys", "OFF")?;

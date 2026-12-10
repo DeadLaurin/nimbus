@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
-import { generateTotp } from '../server/totp.js';
+import { generateTotp } from './helpers/totp.js';
 
 const rust = process.env.NIMBUS_TEST_BIN;
 const binary = rust && path.resolve(rust);

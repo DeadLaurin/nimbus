@@ -217,7 +217,7 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
     }
     let mut db = open(&data)?;
     db.pragma_update(None, "journal_mode", "WAL")?;
-    db.execute_batch(include_str!("../../server/schema.sql"))?;
+    db.execute_batch(include_str!("schema.sql"))?;
     crate::database::ensure_upload_schema(&mut db)?;
     crate::vaults::init(&db)?;
     db.execute_batch("
@@ -237,7 +237,7 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
         .map(parse_net)
         .collect::<Result<Vec<_>>>()?;
     trusted_proxies.extend(["127.0.0.0/8".parse::<IpNet>()?, "::1/128".parse::<IpNet>()?]);
-    let cloudflare_hops = include_str!("../../server/cloudflare-cidrs.txt")
+    let cloudflare_hops = include_str!("cloudflare-cidrs.txt")
         .split_whitespace()
         .map(str::parse)
         .collect::<std::result::Result<Vec<IpNet>, _>>()?;

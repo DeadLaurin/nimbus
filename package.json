@@ -5,20 +5,10 @@
   "type": "module",
   "description": "A self-hosted screenshot and file sharing server with a ShareX-compatible API.",
   "scripts": {
-    "dev": "node scripts/dev.mjs",
-    "dev:server": "node --watch scripts/start.mjs",
+    "dev": "vite --host 0.0.0.0",
     "dev:web": "vite --host 0.0.0.0",
     "build": "vite build",
-    "start": "node scripts/start.mjs",
     "test": "node --test test/*.test.js"
-  },
-  "dependencies": {
-    "@simplewebauthn/server": "^14.1.0",
-    "express": "^5.1.0",
-    "multer": "^2.0.2",
-    "qrcode": "^1.5.4",
-    "sharp": "^0.35.5",
-    "tar": "^7.5.23"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "^5.2.8",

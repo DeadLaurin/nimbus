@@ -4,12 +4,11 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { buildCaddyfile, normalizeCaddyDomain } from '../server/caddy.js';
-import { generateTotp } from '../server/totp.js';
+import { generateTotp } from './helpers/totp.js';
 
 const port = 3942;
-const rustBinary = process.env.NIMBUS_TEST_BIN;
-const base = `http://${rustBinary ? 'localhost' : '127.0.0.1'}:${port}`;
+const rustBinary = process.env.NIMBUS_TEST_BIN || 'backend/target/debug/nimbus';
+const base = `http://localhost:${port}`;
 let server;
 let dataDir;
 let logs = '';
@@ -66,8 +65,8 @@ function auth(cookie, extra = {}) {
 
 before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'nimbus-v2-test-'));
-  const executable = rustBinary ? path.resolve(rustBinary) : process.execPath;
-  const args = rustBinary ? ['serve'] : ['server/index.js'];
+  const executable = path.resolve(rustBinary);
+  const args = ['serve'];
   server = spawn(executable, args, {
     cwd: path.resolve(import.meta.dirname, '..'),
     env: {
@@ -851,18 +850,6 @@ test('site settings, logs, caddy status, and update guard are admin-only', async
     headers: { cookie: adminCookie },
   });
   assert.equal(apply.status, 403);
-});
-
-test('caddyfile generation is self-contained and local-safe', () => {
-  const remote = buildCaddyfile({ domain: 'share.example.com', email: 'admin@example.com' });
-  assert.match(remote, /admin off/);
-  assert.match(remote, /share\.example\.com/);
-  assert.match(remote, /reverse_proxy 127\.0\.0\.1:3000/);
-  assert.doesNotMatch(remote, /tls internal/);
-  const local = buildCaddyfile({ domain: 'localhost', email: '' });
-  assert.match(local, /tls internal/);
-  assert.throws(() => normalizeCaddyDomain(':8081 {\n respond \"secret\"\n}\nfoo.example'));
-  assert.throws(() => normalizeCaddyDomain('bad host.example'));
 });
 
 test('admin can reset a member password and security factors', async () => {
