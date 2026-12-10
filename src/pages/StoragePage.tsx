@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ChevronRight, Download, Eye, File, Folder, HardDrive, KeyRound, LayoutGrid, Link2, List, Pencil, Plus, Search, Settings, Trash2, Upload, Users } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, Eye, File, Folder, HardDrive, KeyRound, LayoutGrid, Link2, List, LoaderCircle, Pencil, Plus, Search, Settings, Trash2, Upload, Users, X } from 'lucide-react';
 import { Button, ConfirmDialog, Input, Label, Modal, Select, SpinnerBlock, Switch, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import type { User } from '../lib/types';
@@ -75,6 +75,7 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
     } catch {}
   }
   const [busy, setBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number; name: string } | null>(null);
   const working = useRef(false);
   const listing = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -88,13 +89,16 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
   const admin = user.role === 'admin';
   const base = `${endpoint}/${selected}`;
   const breadcrumbs = folder ? folder.split('/') : [];
+  const previewableEntries = entries.filter((item) => !item.isDirectory && previewable(item.contentType));
+  const previewIndex = preview ? previewableEntries.findIndex((item) => item.path === preview.path) : -1;
   const filesUrl = (cursor?: string) => {
-    const query = new URLSearchParams({ recursive: 'false', prefix: folder, search: filter });
+    const query = new URLSearchParams({ recursive: filter ? 'true' : 'false', prefix: folder, search: filter });
     if (cursor) query.set('after', cursor);
     return `${base}/entries?${query}`;
   };
 
-  function showFolder(path: string) {
+  function showFolder(path: string, force = false) {
+    if (!force && path === folder && !filter) return;
     ++listing.current;
     setFolder(path);
     setSearch('');
@@ -104,6 +108,28 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
     setEntryError('');
     setLoadingEntries(true);
   }
+
+  function selectVault(id: string) {
+    if (id === selected) return;
+    setSelected(id);
+    showFolder('', true);
+    setConnections(false);
+    setMembers(false);
+    setPreview(null);
+  }
+
+  useEffect(() => {
+    if (!preview || previewIndex < 0) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'ArrowLeft' && previewIndex > 0) {
+        setPreview(previewableEntries[previewIndex - 1]);
+      } else if (event.key === 'ArrowRight' && previewIndex < previewableEntries.length - 1) {
+        setPreview(previewableEntries[previewIndex + 1]);
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [preview, previewIndex, previewableEntries]);
 
   useEffect(() => {
     let current = true;
@@ -176,11 +202,17 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
   function upload(files: File[]) {
     if (!writable || !files.length) return;
     void run(async () => {
-      for (const file of files) {
-        const path = [folder, file.name].filter(Boolean).join('/');
-        await api.putFile(`${base}/files?${new URLSearchParams({ path })}`, file);
+      try {
+        for (let index = 0; index < files.length; index++) {
+          const file = files[index];
+          setUploadProgress({ current: index + 1, total: files.length, name: file.name });
+          const path = [folder, file.name].filter(Boolean).join('/');
+          await api.putFile(`${base}/files?${new URLSearchParams({ path })}`, file);
+        }
+        notify({ title: files.length === 1 ? 'File uploaded' : `${files.length} files uploaded`, tone: 'success' });
+      } finally {
+        setUploadProgress(null);
       }
-      notify({ title: files.length === 1 ? 'File uploaded' : `${files.length} files uploaded`, tone: 'success' });
     });
   }
 
@@ -211,7 +243,7 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
 
       {vault ? (
         <section
-          className={cn('glass-card overflow-hidden rounded-2xl border border-border/50', dragging && 'outline-2 outline-primary')}
+          className={cn('glass-card relative overflow-hidden rounded-2xl border border-border/50', dragging && 'ring-2 ring-primary')}
           onDragOver={writable ? (event) => {
             if (event.dataTransfer.types.includes('Files')) {
               event.preventDefault();
@@ -227,21 +259,56 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
             upload(Array.from(event.dataTransfer.files));
           } : undefined}
         >
+          {dragging ? (
+            <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-background/80 backdrop-blur-xs">
+              <div className="rounded-xl border border-primary/50 bg-card/95 px-5 py-4 text-center shadow-lg">
+                <Upload className="mx-auto size-6 text-primary" aria-hidden="true" />
+                <p className="mt-2 text-sm font-medium">Drop files to upload</p>
+                <p className="text-xs text-muted-foreground">Into {folder ? `${vault.name}/${folder}` : vault.name}</p>
+              </div>
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/40 p-3 sm:p-4">
-            <div className="min-w-40">
-              <Select aria-label="Vault" value={selected} onChange={(event) => {
-                setSelected(event.target.value);
-                showFolder('');
-                setConnections(false);
-                setMembers(false);
-                setPreview(null);
-              }}>
-                {vaults.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </Select>
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                {formatBytes(vault.usedBytes)}{vault.quotaBytes ? ` of ${formatBytes(vault.quotaBytes)}` : ' used'}
-                {vault.encrypted ? ' · New files encrypted' : ''}
-              </p>
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              {vaults.length <= 6 ? (
+                <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Vault">
+                  {vaults.map((item) => {
+                    const active = item.id === selected;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => selectVault(item.id)}
+                        className={cn(
+                          'inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
+                          active
+                            ? 'border-primary/40 bg-primary/15 text-primary'
+                            : 'border-border/50 bg-input/20 text-muted-foreground hover:bg-secondary hover:text-foreground',
+                        )}
+                      >
+                        <span>{item.name}</span>
+                        <span className="font-mono text-[10px] opacity-75">{formatBytes(item.usedBytes)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="min-w-40">
+                  <Select aria-label="Vault" value={selected} onChange={(event) => selectVault(event.target.value)}>
+                    {vaults.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </Select>
+                </div>
+              )}
+              {vault.quotaBytes || vault.encrypted ? (
+                <span className="text-[11px] text-muted-foreground">
+                  {vault.quotaBytes ? `${formatBytes(vault.usedBytes)} / ${formatBytes(vault.quotaBytes)}` : ''}
+                  {vault.quotaBytes && vault.encrypted ? ' · ' : ''}
+                  {vault.encrypted ? 'Encrypted' : ''}
+                </span>
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {vault.role === 'owner' ? <>
@@ -251,7 +318,10 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
               </> : null}
               {writable ? <>
                 <Button size="sm" variant="outline" onClick={() => setEditor({ kind: 'folder' })} disabled={busy}><Folder className="size-3.5" />New folder</Button>
-                <Button size="sm" onClick={() => fileInput.current?.click()} disabled={busy}><Upload className="size-3.5" />Upload</Button>
+                <Button size="sm" onClick={() => fileInput.current?.click()} disabled={busy}>
+                  {uploadProgress ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Upload className="size-3.5" />}
+                  {uploadProgress ? `${uploadProgress.current}/${uploadProgress.total}` : 'Upload'}
+                </Button>
                 <input ref={fileInput} type="file" multiple hidden onChange={(event) => {
                   const picked = Array.from(event.target.files || []);
                   event.target.value = '';
@@ -261,19 +331,53 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
             </div>
           </div>
 
+          {uploadProgress ? (
+            <div className="flex items-center gap-2 border-b border-border/40 bg-primary/10 px-4 py-2 text-xs text-primary">
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+              <span className="truncate">Uploading {uploadProgress.current} of {uploadProgress.total}: {uploadProgress.name}</span>
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 px-3 py-2 sm:px-4">
-            <nav aria-label="Vault path" className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
-              <button type="button" className="rounded px-1 hover:text-primary" onClick={() => showFolder('')}>{vault.name}</button>
-              {breadcrumbs.map((segment, i) => <span className="flex min-w-0 items-center gap-1" key={breadcrumbs.slice(0, i + 1).join('/')}>
-                <ChevronRight className="size-3 text-muted-foreground" aria-hidden="true" />
-                <button type="button" className="max-w-40 truncate rounded px-1 hover:text-primary" aria-current={i === breadcrumbs.length - 1 ? 'location' : undefined}
-                  onClick={() => showFolder(breadcrumbs.slice(0, i + 1).join('/'))}>{segment}</button>
-              </span>)}
-            </nav>
+            <div className="flex min-w-0 items-center gap-1.5">
+              {breadcrumbs.length ? (
+                <button
+                  type="button"
+                  onClick={() => showFolder(breadcrumbs.slice(0, -1).join('/'))}
+                  className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                  aria-label="Go up one folder"
+                  title="Up one folder"
+                >
+                  <ArrowLeft className="size-3.5" aria-hidden="true" />
+                </button>
+              ) : null}
+              <nav aria-label="Vault path" className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
+                <button type="button" className={cn('rounded px-1 hover:text-primary', !breadcrumbs.length && 'font-medium text-foreground')} onClick={() => showFolder('')}>{vault.name}</button>
+                {breadcrumbs.map((segment, i) => <span className="flex min-w-0 items-center gap-1" key={breadcrumbs.slice(0, i + 1).join('/')}>
+                  <ChevronRight className="size-3 text-muted-foreground" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className={cn('max-w-40 truncate rounded px-1 hover:text-primary', i === breadcrumbs.length - 1 && 'font-medium text-foreground')}
+                    aria-current={i === breadcrumbs.length - 1 ? 'location' : undefined}
+                    onClick={() => showFolder(breadcrumbs.slice(0, i + 1).join('/'))}
+                  >{segment}</button>
+                </span>)}
+              </nav>
+            </div>
             <div className="flex items-center gap-2">
               <div className="relative">
                 <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" aria-hidden="true" />
-                <Input aria-label="Search this folder" placeholder="Search this folder" value={search} onChange={(event) => setSearch(event.target.value)} className="h-9 w-44 pl-8 text-xs sm:w-48" />
+                <Input aria-label="Search this folder" placeholder="Search files…" value={search} onChange={(event) => setSearch(event.target.value)} className="h-9 w-44 pr-7 pl-8 text-xs sm:w-52" />
+                {search ? (
+                  <button
+                    type="button"
+                    onClick={() => { setSearch(''); setFilter(''); }}
+                    className="absolute top-2 right-2 grid size-5 place-items-center rounded text-muted-foreground hover:text-foreground"
+                    aria-label="Clear search"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                ) : null}
               </div>
               <div className="inline-flex rounded-lg border border-border/50 bg-input/30 p-0.5" role="group" aria-label="File view mode">
                 <button
@@ -351,7 +455,25 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
                     )}
                     <div className="flex flex-col gap-1.5 p-2.5">
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-medium" title={entry.sourceKey || label}>{label}</p>
+                        {entry.isDirectory ? (
+                          <button
+                            type="button"
+                            onClick={() => showFolder(entry.path)}
+                            className="block w-full truncate text-left text-xs font-medium hover:text-primary"
+                            title={label}
+                          >
+                            {label}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => (previewable(entry.contentType) ? setPreview(entry) : window.open(fileUrl(vault, entry), '_blank'))}
+                            className="block w-full truncate text-left text-xs font-medium hover:text-primary"
+                            title={entry.sourceKey || label}
+                          >
+                            {label}
+                          </button>
+                        )}
                         <p className="text-[11px] text-muted-foreground">
                           {entry.isDirectory ? 'Folder' : formatBytes(entry.size)}
                         </p>
@@ -371,29 +493,55 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
           ) : null}
           {entries.length && view === 'list' ? (
             <ul aria-label="Vault files" className="divide-y divide-border/35">
-              {entries.map((entry) => (
-                <li key={entry.path} className="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:flex-nowrap sm:px-4">
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    {entry.isDirectory ? <Folder className="size-4 shrink-0 text-primary" aria-hidden="true" /> : <File className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
-                    {entry.isDirectory ? (
-                      <button type="button" className="min-w-0 truncate text-left text-sm font-medium hover:text-primary" onClick={() => showFolder(entry.path)}>{basename(entry.path)}</button>
-                    ) : (
-                      <a className="min-w-0 truncate text-sm font-medium hover:text-primary" href={fileUrl(vault, entry)} download title={entry.sourceKey || entry.displayName || entry.path}>
-                        {entry.displayName || basename(entry.path)}
-                      </a>
-                    )}
-                  </div>
-                  <span className="hidden w-20 shrink-0 text-right text-xs text-muted-foreground sm:block">{entry.isDirectory ? '' : formatBytes(entry.size)}</span>
-                  <span className="hidden w-32 shrink-0 text-right text-xs text-muted-foreground lg:block">{formatDate(entry.updatedAt)}</span>
-                  <div className="flex shrink-0 gap-0.5">
-                    {!entry.isDirectory && previewable(entry.contentType) ? <IconAction icon={Eye} label={`Preview ${basename(entry.path)}`} onClick={() => setPreview(entry)} /> : null}
-                    {!entry.isDirectory ? <IconAction icon={Download} label={`Download ${basename(entry.path)}`} href={fileUrl(vault, entry)} /> : null}
-                    {writable && !entry.isDirectory ? <IconAction icon={Link2} label={`Copy temporary link for ${basename(entry.path)}`} onClick={() => copyLink(entry)} disabled={busy} /> : null}
-                    {writable ? <IconAction icon={Pencil} label={`Move or rename ${basename(entry.path)}`} onClick={() => setEditor({ kind: 'move', entry })} disabled={busy} /> : null}
-                    {writable ? <IconAction icon={Trash2} label={`Delete ${basename(entry.path)}`} onClick={() => setRemove(entry)} disabled={busy} /> : null}
-                  </div>
-                </li>
-              ))}
+              {entries.map((entry) => {
+                const isImage = !entry.isDirectory && entry.contentType.startsWith('image/');
+                const canPreview = !entry.isDirectory && previewable(entry.contentType);
+                const label = entry.displayName || basename(entry.path);
+                return (
+                  <li key={entry.path} className="flex flex-wrap items-center gap-2 px-3 py-2 transition-colors hover:bg-secondary/25 sm:flex-nowrap sm:px-4">
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      {entry.isDirectory ? (
+                        <span className="grid size-8 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
+                          <Folder className="size-4" aria-hidden="true" />
+                        </span>
+                      ) : isImage ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreview(entry)}
+                          className="size-8 shrink-0 overflow-hidden rounded-md border border-border/40 bg-black/30"
+                          title={`Preview ${label}`}
+                        >
+                          <img src={`${fileUrl(vault, entry)}?inline=true`} alt="" loading="lazy" className="size-full object-cover" />
+                        </button>
+                      ) : (
+                        <span className="grid size-8 shrink-0 place-items-center rounded-md bg-secondary/60 text-muted-foreground">
+                          <File className="size-4" aria-hidden="true" />
+                        </span>
+                      )}
+                      {entry.isDirectory ? (
+                        <button type="button" className="min-w-0 truncate text-left text-sm font-medium hover:text-primary" onClick={() => showFolder(entry.path)}>{basename(entry.path)}</button>
+                      ) : canPreview ? (
+                        <button type="button" className="min-w-0 truncate text-left text-sm font-medium hover:text-primary" onClick={() => setPreview(entry)} title={entry.sourceKey || label}>
+                          {label}
+                        </button>
+                      ) : (
+                        <a className="min-w-0 truncate text-sm font-medium hover:text-primary" href={fileUrl(vault, entry)} download title={entry.sourceKey || label}>
+                          {label}
+                        </a>
+                      )}
+                    </div>
+                    <span className="hidden w-20 shrink-0 text-right text-xs text-muted-foreground sm:block">{entry.isDirectory ? '' : formatBytes(entry.size)}</span>
+                    <span className="hidden w-32 shrink-0 text-right text-xs text-muted-foreground lg:block">{formatDate(entry.updatedAt)}</span>
+                    <div className="flex shrink-0 gap-0.5">
+                      {canPreview ? <IconAction icon={Eye} label={`Preview ${basename(entry.path)}`} onClick={() => setPreview(entry)} /> : null}
+                      {!entry.isDirectory ? <IconAction icon={Download} label={`Download ${basename(entry.path)}`} href={fileUrl(vault, entry)} /> : null}
+                      {writable && !entry.isDirectory ? <IconAction icon={Link2} label={`Copy temporary link for ${basename(entry.path)}`} onClick={() => copyLink(entry)} disabled={busy} /> : null}
+                      {writable ? <IconAction icon={Pencil} label={`Move or rename ${basename(entry.path)}`} onClick={() => setEditor({ kind: 'move', entry })} disabled={busy} /> : null}
+                      {writable ? <IconAction icon={Trash2} label={`Delete ${basename(entry.path)}`} onClick={() => setRemove(entry)} disabled={busy} /> : null}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
           {next ? <div className="border-t border-border/40 p-3 text-center"><Button type="button" size="sm" variant="outline" onClick={() => void more()} disabled={loadingEntries}>Load more</Button></div> : null}
@@ -403,8 +551,48 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
       {connections && vault ? <Connections key={vault.id} vault={vault} folder={folder} baseUrl={baseUrl} onClose={() => setConnections(false)} /> : null}
       {members && vault ? <Members key={vault.id} vault={vault} onClose={() => setMembers(false)} /> : null}
       {preview && vault ? (
-        <Modal open onClose={() => setPreview(null)} title={preview.displayName || basename(preview.path)} className="max-w-4xl"
-          footer={<a href={fileUrl(vault, preview)} download className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs"><Download className="size-4" />Download</a>}>
+        <Modal
+          open
+          onClose={() => setPreview(null)}
+          title={preview.displayName || basename(preview.path)}
+          className="max-w-4xl"
+          footer={
+            <div className="flex w-full items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {previewableEntries.length > 1 ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={previewIndex <= 0}
+                      onClick={() => previewIndex > 0 && setPreview(previewableEntries[previewIndex - 1])}
+                      aria-label="Previous file"
+                    >
+                      <ChevronLeft className="size-4" />
+                      Prev
+                    </Button>
+                    <span className="px-1.5 font-mono text-xs text-muted-foreground">
+                      {previewIndex + 1} / {previewableEntries.length}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={previewIndex < 0 || previewIndex >= previewableEntries.length - 1}
+                      onClick={() => previewIndex < previewableEntries.length - 1 && setPreview(previewableEntries[previewIndex + 1])}
+                      aria-label="Next file"
+                    >
+                      Next
+                      <ChevronRight className="size-4" />
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+              <a href={fileUrl(vault, preview)} download className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">
+                <Download className="size-4" />Download
+              </a>
+            </div>
+          }
+        >
           <Preview entry={preview} url={fileUrl(vault, preview) + '?inline=true'} />
         </Modal>
       ) : null}
