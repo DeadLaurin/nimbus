@@ -1212,11 +1212,27 @@ pub fn verify_archive(path: &Path) -> Result<VerifiedArchive> {
     let mut archive = tar::Archive::new(&mut reader);
     let mut manifest: Option<Manifest> = None;
     let mut seen = HashSet::new();
+    let mut observed: std::collections::HashMap<String, (u64, String)> =
+        std::collections::HashMap::new();
     let mut database_path = None;
     let mut buffer = vec![0u8; 256 * 1024];
     for entry in archive.entries()? {
         let mut entry = entry?;
-        let path = entry.path()?.to_string_lossy().into_owned();
+        let kind = entry.header().entry_type();
+        ensure!(
+            kind.is_file() || kind.is_dir(),
+            "backup archive contains disallowed entry type ({kind:?})"
+        );
+        let rel = entry.path()?.to_path_buf();
+        ensure!(
+            valid_archive_path(&rel),
+            "unsafe path in backup archive: {}",
+            rel.display()
+        );
+        let path = rel.to_string_lossy().into_owned();
+        if kind.is_dir() {
+            continue;
+        }
         ensure!(!path.is_empty(), "archive contains an empty path");
         if path == "manifest.json" {
             ensure!(
@@ -1232,7 +1248,10 @@ pub fn verify_archive(path: &Path) -> Result<VerifiedArchive> {
             manifest = Some(serde_json::from_slice(&bytes).context("parse manifest.json")?);
             continue;
         }
-        seen.insert(path.clone());
+        ensure!(
+            seen.insert(path.clone()),
+            "archive contains duplicate entry {path}"
+        );
         if path == "nimbus.db" {
             let target = temp.path().join("nimbus.db");
             let mut file = OpenOptions::new()
@@ -1240,8 +1259,20 @@ pub fn verify_archive(path: &Path) -> Result<VerifiedArchive> {
                 .create_new(true)
                 .mode(0o600)
                 .open(&target)?;
-            io::copy(&mut entry, &mut file)?;
+            let mut hasher = Sha256::new();
+            let mut size = 0u64;
+            loop {
+                let read = entry.read(&mut buffer)?;
+                if read == 0 {
+                    break;
+                }
+                size += read as u64;
+                hasher.update(&buffer[..read]);
+                file.write_all(&buffer[..read])?;
+            }
             drop(file);
+            let digest = data_encoding::HEXLOWER.encode(&hasher.finalize());
+            observed.insert(path.clone(), (size, digest));
             let database = database::open_read_only(&target)?;
             let integrity: String =
                 database.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
@@ -1262,15 +1293,7 @@ pub fn verify_archive(path: &Path) -> Result<VerifiedArchive> {
                 hasher.update(&buffer[..read]);
             }
             let digest = data_encoding::HEXLOWER.encode(&hasher.finalize());
-            if let Some(expected) = manifest
-                .as_ref()
-                .and_then(|manifest| manifest.entries.iter().find(|item| item.path == path))
-            {
-                ensure!(
-                    expected.size == size && expected.sha256.eq_ignore_ascii_case(&digest),
-                    "checksum mismatch for {path}"
-                );
-            }
+            observed.insert(path.clone(), (size, digest));
         }
     }
     let manifest = manifest.context("archive has no manifest.json")?;
@@ -1278,6 +1301,20 @@ pub fn verify_archive(path: &Path) -> Result<VerifiedArchive> {
         manifest.product.eq_ignore_ascii_case("nimbus") || manifest.product.is_empty(),
         "archive is not a Nimbus backup"
     );
+    // Verify every manifest entry against the actual bytes observed, regardless of entry order.
+    for expected in &manifest.entries {
+        if expected.path == "manifest.json" {
+            continue;
+        }
+        let Some((actual_size, actual_sha)) = observed.get(&expected.path) else {
+            anyhow::bail!("missing archive entry {}", expected.path);
+        };
+        ensure!(
+            expected.size == *actual_size && expected.sha256.eq_ignore_ascii_case(actual_sha),
+            "checksum mismatch for {}",
+            expected.path
+        );
+    }
     verify_manifest(path, &manifest, &seen)?;
     Ok(VerifiedArchive {
         manifest,
@@ -1316,6 +1353,11 @@ fn extract_archive(path: &Path, destination: &Path, include_storage: bool) -> Re
     let mut count = 0usize;
     for entry in archive.entries()? {
         let mut entry = entry?;
+        let kind = entry.header().entry_type();
+        ensure!(
+            kind.is_file() || kind.is_dir(),
+            "backup archive contains disallowed entry type ({kind:?})"
+        );
         let relative = entry.path()?.to_path_buf();
         ensure!(
             valid_archive_path(&relative),
@@ -1484,8 +1526,15 @@ fn rebase_database(db: &Connection, destination: &Path, source: Option<&str>) ->
             let path = Path::new(&stored);
             let rebased = if let Some(source) = source {
                 match path.strip_prefix(source) {
-                    Ok(relative) => destination.join(relative),
-                    Err(_) => destination
+                    Ok(relative)
+                        if relative
+                            .components()
+                            .all(|c| matches!(c, Component::Normal(_)))
+                            && relative.components().next().is_some() =>
+                    {
+                        destination.join(relative)
+                    }
+                    _ => destination
                         .join(directory)
                         .join(path.file_name().unwrap_or_default()),
                 }

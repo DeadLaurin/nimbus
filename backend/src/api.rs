@@ -809,7 +809,11 @@ fn sanitize_declarations(value: &str, limit: usize) -> Result<String, HttpError>
             .trim_start()
             .starts_with('(')
     });
+    let has_url = lower
+        .match_indices("url")
+        .any(|(index, _)| lower[index + "url".len()..].trim_start().starts_with('('));
     if expression
+        || has_url
         || lower.contains("javascript:")
         || lower.contains("behavior:")
         || lower.contains("behaviour:")
@@ -1058,8 +1062,15 @@ fn stored_path(app: &AppState, stored: &str) -> PathBuf {
 }
 
 fn remove_stored(app: &AppState, stored: Option<&str>) {
-    if let Some(stored) = stored.filter(|stored| !stored.is_empty()) {
-        let _ = fs::remove_file(stored_path(app, stored));
+    let Some(stored) = stored.filter(|stored| !stored.is_empty()) else {
+        return;
+    };
+    let candidate = stored_path(app, stored);
+    if let (Ok(root), Ok(canonical)) = (app.data.canonicalize(), candidate.canonicalize())
+        && canonical.starts_with(&root)
+        && canonical.is_file()
+    {
+        let _ = fs::remove_file(canonical);
     }
 }
 
@@ -1123,6 +1134,10 @@ pub(crate) fn decode_image(data: &[u8]) -> Result<(image::DynamicImage, image::I
     limits.max_alloc = Some(256_000_000);
     reader.limits(limits);
     let mut decoder = reader.into_decoder().map_err(|_| ())?;
+    let (w, h) = decoder.dimensions();
+    if u64::from(w).saturating_mul(u64::from(h)) > 64_000_000 {
+        return Err(());
+    }
     let orientation = decoder.orientation().map_err(|_| ())?;
     let mut image = DynamicImage::from_decoder(decoder).map_err(|_| ())?;
     image.apply_orientation(orientation);

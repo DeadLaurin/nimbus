@@ -31,11 +31,18 @@ PrivateDevices=yes
 ProtectSystem=strict
 # The checkout lives under /home: readable, never writable by the service.
 ProtectHome=read-only
+InaccessiblePaths=-/home/example/.ssh -/home/example/.gnupg -/home/example/.config
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 SystemCallFilter=@system-service
 # Only the data directory (SQLite, uploads, thumbnails, backups) is writable.

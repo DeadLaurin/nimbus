@@ -272,7 +272,7 @@ async fn signed_download(
                 .map_err(|_| rejected())?;
             let entry = ops::by_id(db, &token.vault, &token.entry).map_err(|_| rejected())?;
             if grant.role == "viewer"
-                || !grant.allows(&entry.path, Action::Read)
+                || ops::read_check(&grant, &entry).is_err()
                 || entry.etag != token.etag
             {
                 return Err(rejected());

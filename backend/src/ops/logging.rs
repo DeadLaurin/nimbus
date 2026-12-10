@@ -239,11 +239,20 @@ pub async fn middleware(State(app): State<App>, request: Request, next: Next) ->
         .map(|info| info.ip.to_string());
     let response = next.run(request).await;
     if path.starts_with("/api/") {
+        let safe_path = if path.starts_with("/api/invites/") {
+            if path.ends_with("/register") {
+                "/api/invites/[redacted]/register".to_owned()
+            } else {
+                "/api/invites/[redacted]".to_owned()
+            }
+        } else {
+            path.clone()
+        };
         let status = response.status().as_u16();
         let entry = json!({
             "requestId": security::random_id(12),
             "method": method.as_str(),
-            "path": path,
+            "path": safe_path,
             "status": status,
             "durationMs": (started.elapsed().as_secs_f64() * 1000.0 * 10.0).round() / 10.0,
             "userId": user_id,

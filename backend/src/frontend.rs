@@ -135,6 +135,11 @@ fn safe_join(root: &Path, path: &str) -> Option<PathBuf> {
         }
         joined.push(part);
     }
+    if let (Ok(canon_root), Ok(canon_file)) = (root.canonicalize(), joined.canonicalize())
+        && !canon_file.starts_with(&canon_root)
+    {
+        return None;
+    }
     Some(joined)
 }
 

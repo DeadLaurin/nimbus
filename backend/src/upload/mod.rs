@@ -129,10 +129,10 @@ fn context(
 }
 
 fn usage(db: &Connection, owner: &Owner, exclude: Option<&str>) -> anyhow::Result<(i64, i64)> {
-    let (files,bytes):(i64,i64)=db.query_row(
-        "SELECT count(*),coalesce(sum(size),0) FROM files WHERE uploaded_public=?1 AND (?1 OR user_id=?2)
-         AND (expires_at IS NULL OR expires_at>?3)",
-        params![owner.public,owner.id,iso_now()],|r|Ok((r.get(0)?,r.get(1)?))
+    let (files, bytes): (i64, i64) = db.query_row(
+        "SELECT count(*),coalesce(sum(size),0) FROM files WHERE uploaded_public=?1 AND (?1 OR user_id=?2)",
+        params![owner.public, owner.id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     let (pending, reserved): (i64, i64) = db.query_row(
         "SELECT count(*),coalesce(sum(total),0) FROM partial_uploads

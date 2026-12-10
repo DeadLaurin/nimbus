@@ -110,8 +110,16 @@ impl AppState {
         let now = Instant::now();
         let window = Duration::from_secs(900);
         attempts.retain(|_, (last, _)| now.duration_since(*last) < window);
-        if attempts.len() >= 32_768 && keys.iter().any(|(key, _)| !attempts.contains_key(*key)) {
-            return false;
+        if attempts.len() >= 32_768 {
+            // Evict oldest entries instead of failing closed for unrelated users.
+            let mut entries: Vec<(String, Instant)> = attempts
+                .iter()
+                .map(|(k, (ts, _))| (k.clone(), *ts))
+                .collect();
+            entries.sort_by_key(|(_, ts)| *ts);
+            for (oldest, _) in entries.into_iter().take(4_096) {
+                attempts.remove(&oldest);
+            }
         }
         if keys
             .iter()
@@ -224,6 +232,7 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
         CREATE UNIQUE INDEX IF NOT EXISTS idx_folders_public_upload_token ON folders(public_upload_token);
         CREATE INDEX IF NOT EXISTS idx_files_quarantined ON files(quarantined, quarantined_at DESC);
         CREATE INDEX IF NOT EXISTS idx_files_folder_drop ON files(folder_id, folder_drop);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users(lower(username));
     ")?;
     let secret = instance_secret(&data, setup_required(&db)?)?;
     drop(db);
@@ -441,15 +450,24 @@ pub fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> &'a str {
 }
 
 pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
-    header_str(headers, "cookie")
-        .split(';')
+    let mut matches = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|header| header.split(';'))
         .filter_map(|part| part.trim().split_once('='))
-        .rfind(|(key, _)| *key == name)
-        .map(|(_, value)| {
-            percent_encoding::percent_decode_str(value)
-                .decode_utf8_lossy()
-                .into_owned()
-        })
+        .filter(|(key, _)| *key == name)
+        .map(|(_, value)| value);
+    let first = matches.next()?;
+    // Reject duplicate cookies of the same name to prevent cookie-tossing / session fixation.
+    if matches.next().is_some() {
+        return None;
+    }
+    Some(
+        percent_encoding::percent_decode_str(first)
+            .decode_utf8_lossy()
+            .into_owned(),
+    )
 }
 
 pub fn set_cookie(

@@ -506,7 +506,19 @@ pub(crate) fn quota(
             [&g.vault],
             |r| r.get::<_, i64>(0),
         )?;
-        if used.saturating_sub(reclaimed).saturating_add(added) > g.quota {
+        let reserved = db
+            .query_row(
+                "SELECT coalesce(sum(size),0) FROM storage_upload_sessions WHERE vault_id=?1 AND expires_at>?2",
+                params![&g.vault, crate::server::now_ms()],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap_or(0);
+        if used
+            .saturating_add(reserved)
+            .saturating_sub(reclaimed)
+            .saturating_add(added)
+            > g.quota
+        {
             return Err(error(Status::INSUFFICIENT_STORAGE, "Vault quota exceeded"));
         }
     }

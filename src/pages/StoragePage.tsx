@@ -447,7 +447,7 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
                     ) : (
                       <button
                         type="button"
-                        onClick={() => (previewable(entry.contentType) ? setPreview(entry) : window.open(fileUrl(vault, entry), '_blank'))}
+                        onClick={() => (previewable(entry.contentType) ? setPreview(entry) : window.open(fileUrl(vault, entry), '_blank', 'noopener,noreferrer'))}
                         className="grid aspect-[4/3] w-full place-items-center bg-secondary/30 text-muted-foreground transition-colors group-hover:bg-secondary/50"
                       >
                         <File className="size-8" aria-hidden="true" />
@@ -467,7 +467,7 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
                         ) : (
                           <button
                             type="button"
-                            onClick={() => (previewable(entry.contentType) ? setPreview(entry) : window.open(fileUrl(vault, entry), '_blank'))}
+                            onClick={() => (previewable(entry.contentType) ? setPreview(entry) : window.open(fileUrl(vault, entry), '_blank', 'noopener,noreferrer'))}
                             className="block w-full truncate text-left text-xs font-medium hover:text-primary"
                             title={entry.sourceKey || label}
                           >

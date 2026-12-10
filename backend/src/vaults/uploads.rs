@@ -89,13 +89,13 @@ async fn start(
         if previous.as_ref().is_some_and(|e| e.directory) {
             return Err(error(Status::CONFLICT, "a folder occupies the destination"));
         }
-        ops::quota(&tx, &grant, size, previous.as_ref().map_or(0, |e| e.size))?;
+        ops::quota(
+            &tx,
+            &grant,
+            size,
+            previous.as_ref().map_or(0, |e| e.size).saturating_add(size),
+        )?;
         let id = ops::hex_id();
-        let staging = part_path(&app.data, &id);
-        if let Some(parent) = staging.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        File::create(&staging)?;
         let expires = now_ms().saturating_add(SESSION_TTL_MS);
         let now = iso_now();
         tx.execute(
@@ -104,6 +104,11 @@ async fn start(
             params![id, vault, path, size, mime, grant.actor, expires, now],
         )?;
         tx.commit()?;
+        let staging = part_path(&app.data, &id);
+        if let Some(parent) = staging.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        File::create(&staging)?;
         Ok((
             Status::CREATED,
             Json(json!({
@@ -141,8 +146,8 @@ async fn append(
             let grant = access::grant(db, &cred_check, &vault_check)?;
             let row: Option<(String, i64, i64, i64)> = db
                 .query_row(
-                    "SELECT path,size,received,expires_at FROM storage_upload_sessions WHERE id=?1 AND vault_id=?2",
-                    params![id_check, vault_check],
+                    "SELECT path,size,received,expires_at FROM storage_upload_sessions WHERE id=?1 AND vault_id=?2 AND actor=?3",
+                    params![id_check, vault_check, grant.actor],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
                 .optional()?;
@@ -186,10 +191,13 @@ async fn append(
     let new_received = received.saturating_add(added);
     let _ = path;
     app.run(move |_, db| {
-        db.execute(
-            "UPDATE storage_upload_sessions SET received=?1 WHERE id=?2 AND vault_id=?3",
-            params![new_received, id, vault],
+        let updated = db.execute(
+            "UPDATE storage_upload_sessions SET received=?1 WHERE id=?2 AND vault_id=?3 AND received=?4",
+            params![new_received, id, vault, received],
         )?;
+        if updated != 1 {
+            return Err(error(Status::CONFLICT, "concurrent upload chunk conflict"));
+        }
         Ok(json_body(json!({
             "upload": {
                 "id": id,
@@ -213,8 +221,8 @@ async fn complete(
         let grant = access::grant(&tx, &cred, &vault)?;
         let row: Option<(String, i64, i64, String, i64)> = tx
             .query_row(
-                "SELECT path,size,received,content_type,expires_at FROM storage_upload_sessions WHERE id=?1 AND vault_id=?2",
-                params![id, vault],
+                "SELECT path,size,received,content_type,expires_at FROM storage_upload_sessions WHERE id=?1 AND vault_id=?2 AND actor=?3",
+                params![id, vault, grant.actor],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?;
@@ -235,7 +243,12 @@ async fn complete(
         if previous.as_ref().is_some_and(|e| e.directory) {
             return Err(error(Status::CONFLICT, "a folder occupies the destination"));
         }
-        ops::quota(&tx, &grant, size, previous.as_ref().map_or(0, |e| e.size))?;
+        ops::quota(
+            &tx,
+            &grant,
+            size,
+            previous.as_ref().map_or(0, |e| e.size).saturating_add(size),
+        )?;
 
         let staging = part_path(&app.data, &id);
         let mut reader = BufReader::new(File::open(&staging)?);
@@ -265,7 +278,6 @@ async fn complete(
             published.link(&staging, &dest)?;
             None
         };
-        let _ = fs::remove_file(&staging);
 
         let rel_path = format!(
             "storage/blobs/{}/{}/{}",
@@ -291,6 +303,7 @@ async fn complete(
         published.sync()?;
         tx.commit()?;
         published.keep();
+        let _ = fs::remove_file(&staging);
         ops::purge(app, previous.and_then(|e| e.blob));
         Ok((Status::CREATED, Json(json!({ "entry": entry }))).into_response())
     })
@@ -308,8 +321,8 @@ async fn abort(
         let grant = access::grant(db, &cred, &vault)?;
         let path: Option<String> = db
             .query_row(
-                "SELECT path FROM storage_upload_sessions WHERE id=?1 AND vault_id=?2",
-                params![id, vault],
+                "SELECT path FROM storage_upload_sessions WHERE id=?1 AND vault_id=?2 AND actor=?3",
+                params![id, vault, grant.actor],
                 |r| r.get(0),
             )
             .optional()?;

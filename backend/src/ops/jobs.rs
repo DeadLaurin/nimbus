@@ -124,6 +124,30 @@ fn cleanup(app: &AppState, db: &mut Connection) -> Result<(), HttpError> {
         remove_partial(app, &path);
     }
 
+    let vault_uploads = {
+        let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let ids = {
+            let mut statement = transaction.prepare(
+                "DELETE FROM storage_upload_sessions WHERE id IN (
+                    SELECT id FROM storage_upload_sessions WHERE expires_at<=?1 LIMIT 256
+                 ) RETURNING id",
+            )?;
+            statement
+                .query_map([now_ms()], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        transaction.commit()?;
+        ids
+    };
+    for id in vault_uploads {
+        let part = app
+            .data
+            .join("storage")
+            .join("tmp")
+            .join(format!("chunk-{id}.part"));
+        let _ = fs::remove_file(part);
+    }
+
     let sessions = db.execute("DELETE FROM sessions WHERE expires_at<=?1", [now_ms()])?;
     let login = db.execute(
         "DELETE FROM login_challenges WHERE expires_at<=?1",

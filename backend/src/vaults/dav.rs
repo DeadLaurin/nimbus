@@ -452,7 +452,7 @@ async fn propfind(
             dead_properties(db, &entry)?,
         );
         if entry.directory && depth {
-            for child in ops::children(db, &grant, &path, "", -1, "")? {
+            for child in ops::children(db, &grant, &path, "", 1000, "")? {
                 emit(
                     &mut output,
                     &vault,

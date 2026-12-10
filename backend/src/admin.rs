@@ -319,8 +319,16 @@ fn remove_file_record(db: &Connection, id: &str) -> anyhow::Result<bool> {
         return Ok(false);
     };
     for path in [path, thumbnail, frame].into_iter().flatten() {
-        if !path.is_empty() {
-            let _ = fs::remove_file(path);
+        if !path.is_empty()
+            && let Ok(canonical) = std::path::Path::new(&path).canonicalize()
+            && canonical.is_file()
+            && canonical
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str())
+                .is_some_and(|dir| matches!(dir, "uploads" | "thumbnails" | "frames"))
+        {
+            let _ = fs::remove_file(canonical);
         }
     }
     db.execute("DELETE FROM files WHERE id=?1", [id])?;
@@ -1272,10 +1280,21 @@ async fn create_ban(
                 "enter a valid IPv4, IPv6, or CIDR address",
             ));
         };
-        if target.ip.is_loopback() {
+        if target.ip.is_loopback()
+            || ip_matches_target("127.0.0.1", &target.target)
+            || ip_matches_target("::1", &target.target)
+        {
             return Err(error(
                 Status::BAD_REQUEST,
                 "loopback addresses cannot be banned",
+            ));
+        }
+        if (target.ip.is_ipv4() && target.prefix < 16)
+            || (target.ip.is_ipv6() && target.prefix < 48)
+        {
+            return Err(error(
+                Status::BAD_REQUEST,
+                "CIDR range is too broad (minimum /16 for IPv4, /48 for IPv6)",
             ));
         }
         let request_ip = req.ip.to_canonical().to_string();
