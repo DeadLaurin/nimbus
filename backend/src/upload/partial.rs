@@ -190,22 +190,36 @@ pub(super) async fn receive(
 ) -> HttpResult {
     let _slot = app.upload_slots.acquire().await?;
     let headers = request.headers().clone();
-    let range = Range::parse(&headers)?;
+    let range = match Range::parse(&headers) {
+        Ok(range) => range,
+        Err(err) => {
+            super::drain_small_body(request).await;
+            return Err(err);
+        }
+    };
     let raw_token = header_str(&headers, "x-zipline-p-token").trim();
     if raw_token.is_empty() && range.start != 0 {
+        super::drain_small_body(request).await;
         return Err(error(
             Status::BAD_REQUEST,
             "the first chunk must start at byte 0",
         ));
     }
     let previous = (!raw_token.is_empty()).then(|| security::hash_token(raw_token));
-    let _lock = previous
+    let _lock = match previous
         .as_ref()
         .map(|hash| Lock::take(app.partial_uploads.clone(), hash.clone()))
-        .transpose()?;
+        .transpose()
+    {
+        Ok(lock) => lock,
+        Err(err) => {
+            super::drain_small_body(request).await;
+            return Err(err);
+        }
+    };
     let who = req.clone();
     let prior = previous.clone();
-    let max = app
+    let max = match app
         .run(move |app, db| {
             let owner = context(app, db, &who, &Source::Upload)?;
             let pending = prior
@@ -223,9 +237,17 @@ pub(super) async fn receive(
             )?;
             Ok(owner.max.min(64 * 1024 * 1024))
         })
-        .await?;
+        .await
+    {
+        Ok(max) => max,
+        Err(err) => {
+            super::drain_small_body(request).await;
+            return Err(err);
+        }
+    };
     let expected = range.end - range.start + 1;
     if expected > max {
+        super::drain_small_body(request).await;
         return Err(error(
             Status::PAYLOAD_TOO_LARGE,
             "chunk size exceeds the server limit",

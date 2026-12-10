@@ -32,6 +32,20 @@ use options::Options;
 
 const MAX_FILES: i64 = 20;
 const MULTIPART_SLACK: i64 = 1024 * 1024;
+const DRAIN_LIMIT: usize = 256 * 1024;
+
+pub(super) async fn drain_small_body(request: Request) {
+    let content_length = header_str(request.headers(), "content-length")
+        .parse::<usize>()
+        .ok();
+    if content_length.is_none_or(|len| len <= DRAIN_LIMIT) {
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_millis(250),
+            axum::body::to_bytes(request.into_body(), DRAIN_LIMIT),
+        )
+        .await;
+    }
+}
 
 pub fn routes() -> Router<App> {
     Router::new()
@@ -658,9 +672,19 @@ async fn files(app: App, req: RequestInfo, request: Request, source: Source) -> 
                 options,
             })
         })
-        .await?;
+        .await;
+    let preflight = match preflight {
+        Ok(preflight) => preflight,
+        Err(err) => {
+            drain_small_body(request).await;
+            return Err(err);
+        }
+    };
     let (max, count, limit, mut options) = match preflight {
-        Preflight::Closed(message) => return Ok(message),
+        Preflight::Closed(message) => {
+            drain_small_body(request).await;
+            return Ok(message);
+        }
         Preflight::Ready {
             max,
             count,
