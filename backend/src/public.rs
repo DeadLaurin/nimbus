@@ -549,6 +549,21 @@ async fn send_file(mut request: Request, path: PathBuf, metadata: &fs::Metadata)
     Ok(response)
 }
 
+fn format_bytes(bytes: i64) -> String {
+    let b = bytes.max(0) as f64;
+    if b < 1024.0 {
+        return format!("{} B", bytes.max(0));
+    }
+    let units = ["KB", "MB", "GB", "TB"];
+    let mut val = b / 1024.0;
+    let mut idx = 0;
+    while val >= 1024.0 && idx + 1 < units.len() {
+        val /= 1024.0;
+        idx += 1;
+    }
+    format!("{val:.1} {}", units[idx])
+}
+
 async fn preview(
     State(app): State<App>,
     Path(name): Path<String>,
@@ -564,16 +579,27 @@ async fn preview(
             return Ok(response);
         }
         let raw=file.raw_url();
-        let title=escape(file.label());
+        let escape_no_email=|s: &str| escape(s).replace('@', "&#64;");
+        let title=escape_no_email(file.label());
+        let site_name=escape(&setting(db, "site_name")?.filter(|s|!s.is_empty()).unwrap_or_else(||"Nimbus".into()));
         let thumb=if file.thumbnail.is_some() {format!("/t/{}",encode(&file.name))} else {raw.clone()};
         let base=escape(&app.site_url(db,&req)?);
+        let is_pdf=file.mime=="application/pdf";
+        let og_type=if file.mime.starts_with("image/")&&file.mime!="image/svg+xml" {"image"} else {"website"};
+        let ext_label=std::path::Path::new(&file.name)
+            .extension()
+            .and_then(|s|s.to_str())
+            .filter(|s|!s.is_empty())
+            .unwrap_or("FILE")
+            .to_uppercase();
         let media=if file.mime.starts_with("image/")&&file.mime!="image/svg+xml" {format!("<img src=\"{raw}\" alt=\"{title}\">")}
             else if file.mime.starts_with("video/") {format!("<video src=\"{raw}\" controls playsinline></video>")}
             else if file.mime.starts_with("audio/") {format!("<audio src=\"{raw}\" controls></audio>")}
-            else if file.mime=="application/pdf" {format!("<iframe title=\"{title}\" src=\"{raw}\"></iframe>")}
-            else {String::new()};
+            else {format!("<div class=\"document\"><span>{}</span><p>{title}</p></div>",escape(&ext_label))};
+        let views_str=if file.views>0 {format!(" · {} views",file.views)} else {String::new()};
+        let size_str=format_bytes(file.size);
         let caption=file.caption.as_deref().map(str::trim).filter(|s|!s.is_empty());
-        let note=caption.map(|c|format!("<p class=\"note\">{}</p>",escape(c))).unwrap_or_default();
+        let note=caption.map(|c|format!("<p class=\"note\">{}</p>",escape_no_email(c))).unwrap_or_default();
         let frame_css=match file.frame_mode.as_deref() {
             Some("image") if file.frame.is_some() => {
                 let ver=file.frame.as_deref()
@@ -589,19 +615,27 @@ async fn preview(
             _ => None,
         };
         let page_css=file.page_css.as_deref().map(str::trim).filter(|s|!s.is_empty());
-        let mut style=String::new();
-        if let Some(css)=&frame_css {
-            style.push_str(&format!(".framed{{{css}}}"));
-        }
-        if let Some(css)=page_css {
-            style.push_str(&format!("body{{{css}}}"));
-        }
-        let style_tag=if style.is_empty() {String::new()} else {format!("<style>{style}</style>")};
+        let extra_frame_css=frame_css.as_deref().map(|c|format!(".framed{{{c}}}")).unwrap_or_default();
+        let extra_page_css=page_css.map(|c|format!("body{{{c}}}")).unwrap_or_default();
         let fig_class=if frame_css.is_some() {" class=\"framed\""} else {""};
+        let main_body=if is_pdf {
+            format!(
+                "<div class=\"pdf\"><div class=\"pdf-bar\"><span class=\"pdf-chip\">PDF</span><div class=\"pdf-title\"><strong>{title}</strong><span>{size_str}{views_str}</span></div><div class=\"pdf-actions\"><a class=\"btn\" href=\"{raw}\" target=\"_blank\" rel=\"noreferrer\">Open in new tab</a><a class=\"btn primary\" href=\"{raw}\" download>Download</a></div></div><div class=\"pdf-stage\"><iframe src=\"{raw}#toolbar=1&amp;navpanes=0&amp;view=FitH\" title=\"{title}\" loading=\"lazy\"></iframe></div><div class=\"pdf-foot\"><span>Embedded PDF viewer</span><span>Scroll, zoom, and print from the viewer toolbar.</span></div></div>{note}"
+            )
+        } else {
+            format!(
+                "<figure{fig_class}>{media}<figcaption><strong>{title}</strong><span>{size_str}{views_str}</span></figcaption></figure>{note}"
+            )
+        };
         let mut response=Html(format!(
-            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><meta property=\"og:title\" content=\"{title}\"><meta property=\"og:image\" content=\"{base}{thumb}\"><meta property=\"og:url\" content=\"{base}/p/{}\"><meta name=\"robots\" content=\"noindex,nofollow,noarchive\">{style_tag}</head><body><main><h1>{title}</h1><figure{fig_class}>{media}<figcaption><strong>{title}</strong></figcaption></figure>{note}<a href=\"{raw}\" download>Download</a></main></body></html>",
+            "<!doctype html>\n<html lang=\"en\"><head><!--email_off--><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex,nofollow,noarchive\"><title>{title} · {site_name}</title><meta property=\"og:title\" content=\"{title}\"><meta property=\"og:type\" content=\"{og_type}\"><meta property=\"og:image\" content=\"{base}{thumb}\"><meta property=\"og:url\" content=\"{base}/p/{}\"><meta name=\"theme-color\" content=\"#101014\"><style>:root{{color-scheme:dark;--bg:oklch(0.09 0.01 260);--fg:oklch(0.95 0 0);--card:oklch(0.12 0.01 260);--muted:oklch(0.68 0.01 260);--line:oklch(0.25 0.01 260);--primary:oklch(0.75 0.15 55);--primary-fg:oklch(0.12 0.01 260)}}*{{box-sizing:border-box}}body{{margin:0;min-height:100dvh;background:radial-gradient(800px 520px at 78% -10%,color-mix(in oklch,var(--primary) 9%,transparent),transparent 65%),var(--bg);color:var(--fg);font-family:\"Geist\",ui-sans-serif,system-ui,-apple-system,\"Segoe UI\",sans-serif;font-size:14px;line-height:1.5}}.bar{{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;border-bottom:1px solid color-mix(in oklch,var(--line) 65%,transparent);background:color-mix(in oklch,var(--bg) 86%,transparent);backdrop-filter:blur(18px);position:sticky;top:0;z-index:2}}.brand{{display:flex;align-items:center;gap:10px;min-width:0;font-weight:650;letter-spacing:-.025em;color:inherit;text-decoration:none;border-radius:10px}}.brand svg{{width:30px;height:30px;flex:none;border-radius:8px}}.brand-name{{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}.brand-sub{{display:block;margin-top:1px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}}.actions{{display:flex;gap:7px;flex-wrap:wrap}}.btn{{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;background:color-mix(in oklch,var(--card) 84%,transparent);color:var(--fg);padding:7px 10px;font-size:12px;font-weight:550;text-decoration:none}}.btn.primary{{background:var(--primary);border-color:var(--primary);color:var(--primary-fg);font-weight:700}}main{{width:min(1080px,100%);margin:0 auto;padding:22px 16px 60px}}figure{{margin:0;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 78%,transparent);overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.32)}}img,video{{display:block;width:100%;max-height:76dvh;object-fit:contain;background:oklch(0.07 0.01 260)}}audio{{width:calc(100% - 32px);margin:32px 16px}}.document{{display:grid;place-items:center;min-height:340px;gap:12px;background:oklch(0.07 0.01 260);color:var(--muted);text-align:center;padding:28px}}figcaption{{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 16px;border-top:1px solid color-mix(in oklch,var(--line) 45%,transparent);font-size:12px;color:var(--muted)}}figcaption strong{{color:var(--fg);font-weight:600;overflow-wrap:anywhere}}.note{{margin:14px auto 0;max-width:70ch;padding:0 4px;text-align:center;white-space:pre-line;color:var(--muted);font-size:13px;line-height:1.65}}{extra_frame_css}{extra_page_css}.pdf{{overflow:hidden;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 78%,transparent)}}.pdf-bar{{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid color-mix(in oklch,var(--line) 55%,transparent)}}.pdf-stage{{position:relative;height:clamp(480px,74dvh,960px)}}.pdf-stage iframe{{display:block;width:100%;height:100%;border:0;background:#fff}}.pdf-foot{{display:flex;justify-content:space-between;gap:10px;padding:9px 13px;font-size:10px;color:var(--muted)}}</style></head><body><header class=\"bar\"><a class=\"brand\" href=\"/\" title=\"Open {site_name}\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" aria-hidden=\"true\"><rect width=\"64\" height=\"64\" rx=\"15\" fill=\"#e9a24b\"/><g transform=\"translate(14 14) scale(1.5)\" fill=\"none\" stroke=\"#1b140b\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 13v8\"/><path d=\"M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242\"/><path d=\"m8 17 4-4 4 4\"/></g></svg><div><span class=\"brand-name\">{site_name}</span><span class=\"brand-sub\">File preview</span></div></a><div class=\"actions\"><a class=\"btn\" href=\"{raw}\">Raw file</a><a class=\"btn primary\" href=\"{raw}\" download>Download</a></div></header><main>{main_body}</main></body></html>",
             encode(&file.name),
         )).into_response();
+        tag(
+            &mut response,
+            "content-security-policy",
+            "default-src 'none'; img-src 'self' data:; media-src 'self'; frame-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'",
+        )?;
         no_cache(&mut response);
         Ok(response)
     }).await
