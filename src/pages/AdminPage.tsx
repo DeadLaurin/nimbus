@@ -1806,6 +1806,9 @@ function BackupsTab() {
   const [userBusy, setUserBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [scope, setScope] = useState<'core' | 'full'>('core');
+  const [encrypt, setEncrypt] = useState(false);
+  const [verifying, setVerifying] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<BackupInfo | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
@@ -1832,13 +1835,28 @@ function BackupsTab() {
   async function create() {
     setBusy(true);
     try {
-      await api.post('/api/admin/backups', { label: 'manual' });
+      await api.post('/api/admin/backups', { label: 'manual', scope, encrypt });
       await load();
-      notify({ title: 'Backup created' });
+      notify({ title: encrypt ? 'Encrypted backup created' : 'Backup created' });
     } catch (caught) {
       notify({ title: 'Backup failed', description: message(caught), tone: 'error' });
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function verifyBackup(name: string) {
+    setVerifying(name);
+    try {
+      const result = await api.post<{ ok: boolean; files?: number; integrity?: string }>(`/api/admin/backups/${encodeURIComponent(name)}/verify`, {});
+      notify({
+        title: 'Backup verified',
+        description: result.files !== undefined ? `${result.files} files checked · SQLite ${result.integrity || 'ok'}` : 'Archive checksums and SQLite integrity verified.',
+      });
+    } catch (caught) {
+      notify({ title: 'Verification failed', description: message(caught), tone: 'error' });
+    } finally {
+      setVerifying(null);
     }
   }
 
@@ -1896,10 +1914,25 @@ function BackupsTab() {
               </p>
             </div>
           </div>
-          <Button size="sm" onClick={create} disabled={busy}>
-            {busy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
-            Full backup
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="Backup scope"
+              value={scope}
+              onChange={(event) => setScope(event.target.value as 'core' | 'full')}
+              className="h-8 w-auto text-xs"
+            >
+              <option value="core">Core (Nimbus)</option>
+              <option value="full">Full (incl. Vaults)</option>
+            </Select>
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Switch checked={encrypt} onCheckedChange={setEncrypt} label="Encrypt backup archive" />
+              <span>Encrypt</span>
+            </label>
+            <Button size="sm" onClick={create} disabled={busy}>
+              {busy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
+              Create backup
+            </Button>
+          </div>
         </div>
         <div className="p-4">
           {settings ? (
@@ -1974,6 +2007,16 @@ function BackupsTab() {
                     <p className="truncate font-mono text-2xs text-foreground/85">{backup.name}</p>
                     <p className="text-2xs text-muted-foreground">{formatBytes(backup.size)} · {formatDate(backup.createdAt)}</p>
                   </div>
+                  <Button
+                    variant="ghost"
+                    size="iconSm"
+                    onClick={() => verifyBackup(backup.name)}
+                    disabled={verifying === backup.name}
+                    aria-label="Verify backup"
+                    title="Verify archive integrity"
+                  >
+                    {verifying === backup.name ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <ShieldCheck className="size-3.5" aria-hidden="true" />}
+                  </Button>
                   <a
                     href={`/api/admin/backups/${encodeURIComponent(backup.name)}/download`}
                     className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"

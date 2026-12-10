@@ -78,3 +78,14 @@ CREATE TABLE IF NOT EXISTS storage_dav_props (
   xml TEXT NOT NULL,
   PRIMARY KEY (entry_id, namespace, name)
 );
+CREATE TABLE IF NOT EXISTS storage_upload_sessions (
+  id TEXT PRIMARY KEY,
+  vault_id TEXT NOT NULL REFERENCES storage_vaults(id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  size INTEGER NOT NULL CHECK(size >= 0),
+  received INTEGER NOT NULL DEFAULT 0 CHECK(received >= 0),
+  content_type TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);

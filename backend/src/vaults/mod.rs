@@ -4,6 +4,7 @@ pub mod install;
 mod keys;
 mod members;
 mod ops;
+mod uploads;
 
 use std::path::{Path, PathBuf};
 
@@ -55,6 +56,7 @@ pub fn routes() -> Router<App> {
         )
         .merge(keys::routes())
         .merge(members::routes())
+        .merge(uploads::routes())
         .merge(dav::routes())
 }
 
@@ -479,6 +481,16 @@ async fn openapi_spec(State(app): State<App>) -> HttpResult {
                 "/api/storage/vaults/{vault}/files": {
                     "put": { "summary": "Upload or overwrite a file by ?path=..." },
                     "delete": { "summary": "Delete a file or directory by ?path=..." }
+                },
+                "/api/storage/vaults/{vault}/uploads": {
+                    "post": { "summary": "Start a resumable chunked upload session" }
+                },
+                "/api/storage/vaults/{vault}/uploads/{id}": {
+                    "patch": { "summary": "Append a chunk (optional X-Upload-Offset)" },
+                    "delete": { "summary": "Abort and clean up a chunked upload session" }
+                },
+                "/api/storage/vaults/{vault}/uploads/{id}/complete": {
+                    "post": { "summary": "Finalize a chunked upload into the Vault" }
                 },
                 "/api/storage/vaults/{vault}/transfer": {
                     "post": { "summary": "Move, rename, or copy an entry" }

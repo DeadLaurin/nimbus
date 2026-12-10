@@ -494,7 +494,12 @@ async fn read_body(app: &AppState, request: Request) -> Result<Staged, HttpError
     })
 }
 
-fn quota(db: &Connection, g: &Grant, added: i64, reclaimed: i64) -> Result<(), HttpError> {
+pub(crate) fn quota(
+    db: &Connection,
+    g: &Grant,
+    added: i64,
+    reclaimed: i64,
+) -> Result<(), HttpError> {
     if g.quota > 0 {
         let used = db.query_row(
             "SELECT coalesce(sum(size),0) FROM storage_entries WHERE vault_id=?1",
@@ -508,7 +513,7 @@ fn quota(db: &Connection, g: &Grant, added: i64, reclaimed: i64) -> Result<(), H
     Ok(())
 }
 
-fn purge(app: &AppState, prev: impl IntoIterator<Item = String>) {
+pub(crate) fn purge(app: &AppState, prev: impl IntoIterator<Item = String>) {
     for old in prev {
         if let Ok(path) = blob(&app.data, &old)
             && let Err(error) = fs::remove_file(path)

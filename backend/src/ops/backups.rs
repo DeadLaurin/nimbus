@@ -1740,7 +1740,19 @@ async fn create_handler(
         .and_then(|axum::Json(value)| value["label"].as_str())
         .unwrap_or("manual")
         .to_owned();
-    let options = CreateOptions::legacy(label);
+    let requested_scope = body
+        .as_ref()
+        .and_then(|axum::Json(value)| value["scope"].as_str());
+    let requested_encrypt = body
+        .as_ref()
+        .and_then(|axum::Json(value)| value["encrypt"].as_bool());
+    let options = if requested_scope.is_some() || requested_encrypt.is_some() {
+        let scope = Scope::parse(requested_scope.unwrap_or("core"))
+            .map_err(|err| error(Status::BAD_REQUEST, err.to_string()))?;
+        CreateOptions::cli(label, scope, requested_encrypt.unwrap_or(false))
+    } else {
+        CreateOptions::legacy(label)
+    };
     app.run(move |app, db| {
         let result = create_backup(&app.data, db, &options)
             .map_err(|err| error(Status::INTERNAL_SERVER_ERROR, err.to_string()))?;
