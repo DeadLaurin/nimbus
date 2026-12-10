@@ -1,3 +1,4 @@
+mod admin;
 mod api;
 mod auth;
 mod database;
@@ -6,6 +7,7 @@ mod framed;
 mod invites;
 mod media;
 mod migration;
+mod ops;
 mod passkeys;
 mod profile;
 mod public;

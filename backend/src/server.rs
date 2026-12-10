@@ -73,6 +73,7 @@ pub struct AppState {
     local_cloudflare_hops: Vec<IpNet>,
     pub upload_slots: Semaphore,
     pub media_slots: Semaphore,
+    pub logger: Arc<crate::ops::logging::Logger>,
     pub partial_uploads: Arc<Mutex<std::collections::HashSet<String>>>,
     pub passkeys: crate::passkeys::Challenges,
     workers: Semaphore,
@@ -211,6 +212,7 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
     ")?;
     let secret = instance_secret(&data, setup_required(&db)?)?;
     drop(db);
+    let logger = crate::ops::logging::Logger::new(data.join("logs"));
 
     let trusted_proxies = std::env::var("NIMBUS_TRUSTED_PROXIES").unwrap_or_default();
     let mut trusted_proxies = trusted_proxies
@@ -252,6 +254,7 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
         passkeys: Default::default(),
         upload_slots: Semaphore::new(8),
         media_slots: Semaphore::new(2),
+        logger,
         partial_uploads: Default::default(),
         workers: Semaphore::new(8),
         attempts: Mutex::default(),
@@ -269,9 +272,18 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
         .merge(crate::api::routes())
         .merge(crate::profile::routes())
         .merge(crate::vaults::routes())
+        .merge(crate::admin::routes())
         .fallback(public::fallback)
         .with_state(state.clone())
         .layer(DefaultBodyLimit::max(1024 * 1024))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::admin::audit_middleware,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::ops::logging::middleware,
+        ))
         .layer(middleware::from_fn_with_state(state, policy))
         .layer(middleware::from_fn(security_headers));
     let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
@@ -470,27 +482,46 @@ async fn policy(
             == Some("https");
     let host = header_str(request.headers(), "host").to_owned();
     let headers = request.headers().clone();
-    let (banned, identity) = app.run(move |_, db| {
-        let mut statement = db.prepare("SELECT target FROM ip_bans WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?1)")?;
-        let mut rows = statement.query([iso_now()])?;
-        while let Some(row) = rows.next()? {
-            let target: String = row.get(0)?;
-            if parse_net(&target).is_ok_and(|net| net.contains(&ip)) {
-                return Ok((true, None));
-            }
-        }
-        Ok((false, auth::identity(db, &headers)?))
-    }).await?;
+    let (ban, identity) = app
+        .run(move |_, db| {
+            let ban = crate::admin::find_active_ban(db, &ip.to_string())?;
+            Ok((ban, auth::identity(db, &headers)?))
+        })
+        .await?;
     let path = request.uri().path();
     let api = path.starts_with("/api/");
-    if banned {
+    if let Some((ban_id, _target)) = &ban {
+        app.logger.warn(
+            "security",
+            "blocked request from banned IP",
+            json!({ "ip": ip.to_string(), "path": path, "method": request.method().as_str(), "banId": ban_id }),
+        );
+    }
+    if ban.is_some() {
         return if api {
             Err(error(
                 StatusCode::FORBIDDEN,
                 "your IP address has been banned from this instance",
             ))
         } else {
-            Ok((StatusCode::FORBIDDEN, "Access denied").into_response())
+            let site = app
+                .run(|_, db| Ok(setting(db, "site_name")?.unwrap_or_else(|| "Nimbus".into())))
+                .await?;
+            let site = site
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+                .replace('\'', "&#39;");
+            let page = format!(
+                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Access denied · {site}</title>\n<style>body{{margin:0;min-height:100dvh;background:#101014;color:#f2f2f4;font-family:ui-sans-serif,system-ui;display:grid;place-items:center;padding:24px}}main{{max-width:420px;text-align:center}}b{{color:#e9a24b}}p{{color:#9da2ad;line-height:1.6;font-size:14px}}</style>\n</head><body><main><h1>Access denied</h1><p>Your IP address has been banned from this instance.</p><p><b>{site}</b></p></main></body></html>"
+            );
+            Ok((
+                StatusCode::FORBIDDEN,
+                [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+                page,
+            )
+                .into_response())
         };
     }
     let session_cookie = cookie(request.headers(), "nimbus_session");
