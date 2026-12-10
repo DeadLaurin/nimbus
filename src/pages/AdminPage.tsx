@@ -5,6 +5,8 @@ import {
   BarChart3,
   Check,
   ChevronRight,
+  Clock,
+  Cpu,
   Database,
   Download,
   ExternalLink,
@@ -13,9 +15,9 @@ import {
   Globe2,
   HardDrive,
   KeyRound,
-  Layers,
   LoaderCircle,
   LockKeyhole,
+  MemoryStick,
   Pause,
   Play,
   Plus,
@@ -73,7 +75,10 @@ import {
   useToast,
 } from '../components/ui';
 
-type AdminTab = 'overview' | 'users' | 'invites' | 'statistics' | 'audit' | 'reports' | 'quarantine' | 'bans' | 'backups' | 'server' | 'logs' | 'settings';
+type AdminTab = 'statistics' | 'users' | 'moderation' | 'backups' | 'logs' | 'server' | 'settings';
+type UsersSubTab = 'accounts' | 'invites';
+type ModerationSubTab = 'reports' | 'quarantine' | 'bans';
+type LogsSubTab = 'live' | 'audit';
 
 export function AdminPage({
   user,
@@ -92,7 +97,20 @@ export function AdminPage({
   onViewUserFiles: (ownerId: string) => void;
   onOpenFile: (fileId: string) => void;
 }) {
-  const [tab, setTab] = useState<AdminTab>('overview');
+  const [tab, setTab] = useState<AdminTab>('statistics');
+  const [usersSub, setUsersSub] = useState<UsersSubTab>('accounts');
+  const [modSub, setModSub] = useState<ModerationSubTab>('reports');
+  const [logsSub, setLogsSub] = useState<LogsSubTab>('live');
+
+  function openSection(target: 'users' | 'reports' | 'quarantine' | 'bans' | 'backups' | 'server') {
+    if (target === 'reports' || target === 'quarantine' || target === 'bans') {
+      setModSub(target);
+      setTab('moderation');
+    } else {
+      setTab(target);
+    }
+  }
+
   return (
     <main className="mx-auto w-full max-w-6xl px-3 py-4 sm:px-4 sm:py-6">
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -103,11 +121,11 @@ export function AdminPage({
           </div>
           <h1 className="mt-2 text-xl font-bold tracking-tight sm:text-2xl">Admin console</h1>
           <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
-            Accounts, limits, reports, backups, updates, and the health of this instance.
+            Live server usage, accounts, moderation, backups, logs, and site settings.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '1.4.2'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '1.8.0'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner
@@ -124,38 +142,235 @@ export function AdminPage({
         onChange={(value) => setTab(value as AdminTab)}
         className="mb-4 border-b border-border/30 pb-2"
         options={[
-          { value: 'overview', label: 'Overview', icon: <Layers className="size-3.5" aria-hidden="true" /> },
-          { value: 'users', label: 'Users', icon: <Users className="size-3.5" aria-hidden="true" /> },
-          { value: 'invites', label: 'Invites', icon: <KeyRound className="size-3.5" aria-hidden="true" /> },
           { value: 'statistics', label: 'Statistics', icon: <BarChart3 className="size-3.5" aria-hidden="true" /> },
-          { value: 'audit', label: 'Audit', icon: <ScrollText className="size-3.5" aria-hidden="true" /> },
-          { value: 'reports', label: 'Reports', icon: <Flag className="size-3.5" aria-hidden="true" /> },
-          { value: 'quarantine', label: 'Quarantine', icon: <ShieldAlert className="size-3.5" aria-hidden="true" /> },
-          { value: 'bans', label: 'IP bans', icon: <Ban className="size-3.5" aria-hidden="true" /> },
+          { value: 'users', label: 'Users & invites', icon: <Users className="size-3.5" aria-hidden="true" /> },
+          { value: 'moderation', label: 'Moderation', icon: <ShieldAlert className="size-3.5" aria-hidden="true" /> },
           { value: 'backups', label: 'Backups', icon: <Archive className="size-3.5" aria-hidden="true" /> },
+          { value: 'logs', label: 'Logs & audit', icon: <Terminal className="size-3.5" aria-hidden="true" /> },
           { value: 'server', label: 'Server', icon: <Server className="size-3.5" aria-hidden="true" /> },
-          { value: 'logs', label: 'Logs', icon: <Terminal className="size-3.5" aria-hidden="true" /> },
-          { value: 'settings', label: 'Site settings', icon: <Database className="size-3.5" aria-hidden="true" /> },
+          { value: 'settings', label: 'Settings', icon: <Database className="size-3.5" aria-hidden="true" /> },
         ]}
       />
 
-      {tab === 'overview' ? <OverviewTab onTab={setTab} onNavigate={onNavigate} /> : null}
-      {tab === 'users' ? <UsersTab currentUser={user} onChanged={onDataChanged} onViewUserFiles={onViewUserFiles} /> : null}
-      {tab === 'invites' ? <InvitesTab /> : null}
-      {tab === 'statistics' ? <StatisticsTab onViewUserFiles={onViewUserFiles} onOpenFile={onOpenFile} /> : null}
-      {tab === 'audit' ? <AuditTab /> : null}
-      {tab === 'reports' ? <ReportsTab onChanged={onDataChanged} /> : null}
-      {tab === 'quarantine' ? <QuarantineTab onChanged={onDataChanged} /> : null}
-      {tab === 'bans' ? <IpBansTab onChanged={onDataChanged} /> : null}
+      {tab === 'statistics' ? (
+        <div className="space-y-6">
+          <SystemUsagePanel />
+          <OverviewTab onTab={openSection} onNavigate={onNavigate} />
+          <StatisticsTab onViewUserFiles={onViewUserFiles} onOpenFile={onOpenFile} />
+        </div>
+      ) : null}
+
+      {tab === 'users' ? (
+        <div className="space-y-4">
+          <Tabs
+            value={usersSub}
+            onChange={(value) => setUsersSub(value as UsersSubTab)}
+            options={[
+              { value: 'accounts', label: 'Accounts', icon: <Users className="size-3.5" aria-hidden="true" /> },
+              { value: 'invites', label: 'Invite links', icon: <KeyRound className="size-3.5" aria-hidden="true" /> },
+            ]}
+          />
+          {usersSub === 'accounts' ? <UsersTab currentUser={user} onChanged={onDataChanged} onViewUserFiles={onViewUserFiles} /> : null}
+          {usersSub === 'invites' ? <InvitesTab /> : null}
+        </div>
+      ) : null}
+
+      {tab === 'moderation' ? (
+        <div className="space-y-4">
+          <Tabs
+            value={modSub}
+            onChange={(value) => setModSub(value as ModerationSubTab)}
+            options={[
+              { value: 'reports', label: 'Reports', icon: <Flag className="size-3.5" aria-hidden="true" /> },
+              { value: 'quarantine', label: 'Quarantine', icon: <ShieldAlert className="size-3.5" aria-hidden="true" /> },
+              { value: 'bans', label: 'IP bans', icon: <Ban className="size-3.5" aria-hidden="true" /> },
+            ]}
+          />
+          {modSub === 'reports' ? <ReportsTab onChanged={onDataChanged} /> : null}
+          {modSub === 'quarantine' ? <QuarantineTab onChanged={onDataChanged} /> : null}
+          {modSub === 'bans' ? <IpBansTab onChanged={onDataChanged} /> : null}
+        </div>
+      ) : null}
+
       {tab === 'backups' ? <BackupsTab /> : null}
+
+      {tab === 'logs' ? (
+        <div className="space-y-4">
+          <Tabs
+            value={logsSub}
+            onChange={(value) => setLogsSub(value as LogsSubTab)}
+            options={[
+              { value: 'live', label: 'Live logs', icon: <Terminal className="size-3.5" aria-hidden="true" /> },
+              { value: 'audit', label: 'Audit trail', icon: <ScrollText className="size-3.5" aria-hidden="true" /> },
+            ]}
+          />
+          {logsSub === 'live' ? <LogsTab /> : null}
+          {logsSub === 'audit' ? <AuditTab /> : null}
+        </div>
+      ) : null}
+
       {tab === 'server' ? (
         <ServerTab onSettingsChanged={onSettingsChanged} onDataChanged={onDataChanged} />
       ) : null}
-      {tab === 'logs' ? <LogsTab /> : null}
+
       {tab === 'settings' ? (
         <SiteSettingsTab onSettingsChanged={onSettingsChanged} onDataChanged={onDataChanged} />
       ) : null}
     </main>
+  );
+}
+
+// ---- Live System Usage ---------------------------------------------------
+
+interface SystemMetrics {
+  cpu: { cores: number; percent: number | null; loadAvg: [number, number, number] | null };
+  memory: { totalBytes: number | null; usedBytes: number | null; availableBytes: number | null; processRssBytes: number | null };
+  storage: {
+    totalBytes: number | null;
+    usedBytes: number | null;
+    freeBytes: number | null;
+    nimbusFiles: number;
+    nimbusBytes: number;
+    vaults: number;
+    vaultFiles: number;
+    vaultBytes: number;
+    dbBytes: number;
+  };
+  uptime: { nimbusSeconds: number; hostSeconds: number | null; startedAt: string };
+  version: string;
+  now: string;
+}
+
+function formatDuration(seconds: number | null | undefined) {
+  if (seconds == null || seconds < 0) return '—';
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const secs = Math.floor(seconds % 60);
+  if (days > 0) return `${days}d ${hours}h ${minutes}m`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${secs}s`;
+  return `${secs}s`;
+}
+
+function SystemUsagePanel() {
+  const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  async function load(manual = false) {
+    if (manual) setRefreshing(true);
+    try {
+      const result = await api.get<SystemMetrics>('/api/admin/system');
+      setMetrics(result);
+    } catch {
+      // ignore transient polling errors
+    } finally {
+      if (manual) setRefreshing(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+    const timer = window.setInterval(() => void load(), 5_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  if (!metrics) return <SpinnerBlock label="Loading live server usage…" />;
+
+  const cpuPct = metrics.cpu.percent ?? 0;
+  const memPct =
+    metrics.memory.totalBytes && metrics.memory.usedBytes != null
+      ? Math.min(100, Math.round((metrics.memory.usedBytes / metrics.memory.totalBytes) * 1000) / 10)
+      : 0;
+  const diskPct =
+    metrics.storage.totalBytes && metrics.storage.usedBytes != null
+      ? Math.min(100, Math.round((metrics.storage.usedBytes / metrics.storage.totalBytes) * 1000) / 10)
+      : 0;
+
+  return (
+    <section className="glass-card rounded-2xl p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold">Live server usage</h2>
+          <p className="text-2xs text-muted-foreground">Auto-refreshes every 5 seconds</p>
+        </div>
+        <Button variant="ghost" size="sm" onClick={() => void load(true)} disabled={refreshing}>
+          <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} aria-hidden="true" />
+          Refresh
+        </Button>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-border/40 bg-input/15 p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1.5 font-medium text-muted-foreground">
+              <Cpu className="size-3.5 text-primary" aria-hidden="true" />
+              CPU
+            </span>
+            <span className="font-mono font-semibold">{metrics.cpu.percent != null ? `${cpuPct.toFixed(1)}%` : 'Sampling…'}</span>
+          </div>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-secondary">
+            <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.min(100, cpuPct)}%` }} />
+          </div>
+          <p className="mt-2 text-2xs text-muted-foreground">
+            {metrics.cpu.cores} cores
+            {metrics.cpu.loadAvg ? ` · load ${metrics.cpu.loadAvg.map((v) => v.toFixed(2)).join(' / ')}` : ''}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-border/40 bg-input/15 p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1.5 font-medium text-muted-foreground">
+              <MemoryStick className="size-3.5 text-primary" aria-hidden="true" />
+              Memory
+            </span>
+            <span className="font-mono font-semibold">{memPct.toFixed(1)}%</span>
+          </div>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-secondary">
+            <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${memPct}%` }} />
+          </div>
+          <p className="mt-2 text-2xs text-muted-foreground">
+            {metrics.memory.usedBytes != null && metrics.memory.totalBytes != null
+              ? `${formatBytes(metrics.memory.usedBytes)} / ${formatBytes(metrics.memory.totalBytes)}`
+              : 'Unavailable'}
+            {metrics.memory.processRssBytes != null ? ` · Nimbus ${formatBytes(metrics.memory.processRssBytes)}` : ''}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-border/40 bg-input/15 p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1.5 font-medium text-muted-foreground">
+              <HardDrive className="size-3.5 text-primary" aria-hidden="true" />
+              Storage
+            </span>
+            <span className="font-mono font-semibold">{diskPct.toFixed(1)}%</span>
+          </div>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-secondary">
+            <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${diskPct}%` }} />
+          </div>
+          <p className="mt-2 text-2xs text-muted-foreground">
+            {metrics.storage.freeBytes != null ? `${formatBytes(metrics.storage.freeBytes)} free` : 'Disk unavailable'}
+            {` · Uploads ${formatBytes(metrics.storage.nimbusBytes)} · Vaults ${formatBytes(metrics.storage.vaultBytes)}`}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-border/40 bg-input/15 p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1.5 font-medium text-muted-foreground">
+              <Clock className="size-3.5 text-primary" aria-hidden="true" />
+              Uptime
+            </span>
+            <span className="font-mono font-semibold">{formatDuration(metrics.uptime.nimbusSeconds)}</span>
+          </div>
+          <p className="mt-2 text-2xs text-muted-foreground">
+            Host up {formatDuration(metrics.uptime.hostSeconds)}
+          </p>
+          <p className="mt-1 text-2xs text-muted-foreground">
+            DB {formatBytes(metrics.storage.dbBytes)} · {metrics.storage.vaults} vaults ({metrics.storage.vaultFiles} files)
+          </p>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -165,7 +380,7 @@ function OverviewTab({
   onTab,
   onNavigate,
 }: {
-  onTab: (tab: AdminTab) => void;
+  onTab: (tab: 'users' | 'reports' | 'quarantine' | 'bans' | 'backups' | 'server') => void;
   onNavigate: (route: 'library' | 'reports') => void;
 }) {
   const [data, setData] = useState<AdminOverview | null>(null);
@@ -2794,60 +3009,6 @@ function SiteSettingsTab({
           </div>
         </div>
       </section>
-
-      <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
-        <section className="glass-card rounded-2xl">
-          <div className="flex items-center gap-2.5 border-b border-border/40 px-4 py-3.5">
-            <Archive className="size-4 text-primary" aria-hidden="true" />
-            <div>
-              <h2 className="text-sm font-semibold">Backups</h2>
-              <p className="text-2xs text-muted-foreground">Automatic rotation in the background.</p>
-            </div>
-          </div>
-          <div className="space-y-3 p-4">
-            <label className="flex items-center justify-between gap-3">
-              <span className="text-xs font-medium">Enable automatic backups</span>
-              <Switch checked={form.backupsEnabled} onCheckedChange={(value) => set('backupsEnabled', value)} label="Enable backups" />
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Every (hours)" id="backup-hours">
-                <Input id="backup-hours" type="number" min={1} value={form.backupsInterval} onChange={(event) => set('backupsInterval', event.target.value)} />
-              </Field>
-              <Field label="Keep" id="backup-keep">
-                <Input id="backup-keep" type="number" min={1} value={form.backupsRetention} onChange={(event) => set('backupsRetention', event.target.value)} />
-              </Field>
-            </div>
-          </div>
-        </section>
-
-        <section className="glass-card rounded-2xl">
-          <div className="flex items-center gap-2.5 border-b border-border/40 px-4 py-3.5">
-            <Rocket className="size-4 text-primary" aria-hidden="true" />
-            <div>
-              <h2 className="text-sm font-semibold">Updates</h2>
-              <p className="text-2xs text-muted-foreground">Git-backed, with a backup before every run.</p>
-            </div>
-          </div>
-          <div className="space-y-3 p-4">
-            <label className="flex items-center justify-between gap-3">
-              <span className="text-xs font-medium">Allow web updates</span>
-              <Switch checked={form.updatesEnabled} onCheckedChange={(value) => set('updatesEnabled', value)} label="Allow web updates" />
-            </label>
-            <label className="flex items-center justify-between gap-3">
-              <span className="text-xs font-medium">Install automatically</span>
-              <Switch checked={form.autoUpdate} onCheckedChange={(value) => set('autoUpdate', value)} label="Automatic updates" />
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Remote" id="update-remote">
-                <Input id="update-remote" value={form.updateRemote} onChange={(event) => set('updateRemote', event.target.value)} />
-              </Field>
-              <Field label="Branch" id="update-branch">
-                <Input id="update-branch" value={form.updateBranch} onChange={(event) => set('updateBranch', event.target.value)} />
-              </Field>
-            </div>
-          </div>
-        </section>
-      </div>
 
       {error ? <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p> : null}
       <div className="flex items-center justify-between gap-3 rounded-xl border border-border/40 bg-card/40 px-4 py-3">

@@ -57,6 +57,7 @@ pub fn routes() -> Router<App> {
         )
         .route("/api/admin/audit", get(list_audit))
         .route("/api/admin/stats", get(server_stats))
+        .route("/api/admin/system", get(system_metrics))
         .route("/api/admin/logs", get(read_logs))
         .route("/api/admin/logs/download", get(download_logs))
         .route("/api/admin/logs/stream", get(stream_logs))
@@ -2443,4 +2444,195 @@ pub async fn audit_middleware(State(app): State<App>, request: Request, next: Ne
         })
         .await;
     response
+}
+
+fn read_cpu_times() -> Option<(u64, u64)> {
+    let text = fs::read_to_string("/proc/stat").ok()?;
+    let line = text.lines().next()?;
+    let nums: Vec<u64> = line
+        .split_whitespace()
+        .skip(1)
+        .filter_map(|v| v.parse().ok())
+        .collect();
+    if nums.len() < 4 {
+        return None;
+    }
+    let idle = nums[3].saturating_add(*nums.get(4).unwrap_or(&0));
+    let total: u64 = nums.iter().copied().sum();
+    Some((idle, total))
+}
+
+fn sample_cpu_percent() -> Option<f64> {
+    static LAST: std::sync::Mutex<Option<(u64, u64)>> = std::sync::Mutex::new(None);
+    let now = read_cpu_times()?;
+    let mut prev = LAST.lock().ok()?;
+    let pct = if let Some((p_idle, p_total)) = *prev {
+        let d_total = now.1.saturating_sub(p_total);
+        let d_idle = now.0.saturating_sub(p_idle);
+        if d_total > 0 {
+            Some(
+                (((d_total.saturating_sub(d_idle)) as f64 / d_total as f64) * 1000.0).round()
+                    / 10.0,
+            )
+        } else {
+            Some(0.0)
+        }
+    } else {
+        None
+    };
+    *prev = Some(now);
+    pct
+}
+
+fn read_load_average() -> Option<[f64; 3]> {
+    let text = fs::read_to_string("/proc/loadavg").ok()?;
+    let parts: Vec<f64> = text
+        .split_whitespace()
+        .take(3)
+        .filter_map(|s| s.parse().ok())
+        .collect();
+    if parts.len() == 3 {
+        Some([parts[0], parts[1], parts[2]])
+    } else {
+        None
+    }
+}
+
+fn read_meminfo() -> (Option<u64>, Option<u64>, Option<u64>) {
+    let Ok(text) = fs::read_to_string("/proc/meminfo") else {
+        return (None, None, None);
+    };
+    let mut total_kb = None;
+    let mut avail_kb = None;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            total_kb = rest
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<u64>().ok());
+        } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+            avail_kb = rest
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<u64>().ok());
+        }
+    }
+    let total = total_kb.map(|k| k.saturating_mul(1024));
+    let avail = avail_kb.map(|k| k.saturating_mul(1024));
+    let used = match (total, avail) {
+        (Some(t), Some(a)) => Some(t.saturating_sub(a)),
+        _ => None,
+    };
+    (total, used, avail)
+}
+
+fn read_process_rss_bytes() -> Option<u64> {
+    let text = fs::read_to_string("/proc/self/status").ok()?;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            return rest
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<u64>().ok())
+                .map(|k| k.saturating_mul(1024));
+        }
+    }
+    None
+}
+
+fn read_host_uptime_seconds() -> Option<u64> {
+    let text = fs::read_to_string("/proc/uptime").ok()?;
+    text.split_whitespace()
+        .next()?
+        .parse::<f64>()
+        .ok()
+        .map(|s| s.max(0.0) as u64)
+}
+
+async fn system_metrics(
+    State(app): State<App>,
+    Extension(req): Extension<RequestInfo>,
+) -> HttpResult {
+    require_admin(&req)?;
+    app.run(move |app, db| {
+        let cores = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1);
+        let cpu_percent = sample_cpu_percent();
+        let load = read_load_average();
+        let (mem_total, mem_used, mem_avail) = read_meminfo();
+        let process_rss = read_process_rss_bytes();
+        let host_uptime = read_host_uptime_seconds();
+        let started_ms = crate::server::parse_date(&app.started_at).unwrap_or_else(now_ms);
+        let nimbus_uptime = now_ms().saturating_sub(started_ms).max(0) / 1000;
+
+        let (disk_total, disk_free, disk_used) = match rustix::fs::statvfs(&app.data) {
+            Ok(stat) => {
+                let bsize = if stat.f_frsize > 0 {
+                    stat.f_frsize
+                } else {
+                    stat.f_bsize
+                };
+                let total = stat.f_blocks.saturating_mul(bsize);
+                let free = stat.f_bavail.saturating_mul(bsize);
+                (Some(total), Some(free), Some(total.saturating_sub(free)))
+            }
+            Err(_) => (None, None, None),
+        };
+
+        let (nimbus_files, nimbus_bytes): (i64, i64) = db.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM files",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let (vault_count, vault_files, vault_bytes): (i64, i64, i64) = db
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM storage_vaults),
+                        COUNT(*),
+                        COALESCE(SUM(size), 0)
+                 FROM storage_entries WHERE is_dir = 0",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap_or((0, 0, 0));
+        let db_bytes = fs::metadata(app.data.join("nimbus.db"))
+            .map(|m| m.len())
+            .unwrap_or(0)
+            + fs::metadata(app.data.join("nimbus.db-wal"))
+                .map(|m| m.len())
+                .unwrap_or(0);
+
+        Ok(json_body(json!({
+            "cpu": {
+                "cores": cores,
+                "percent": cpu_percent,
+                "loadAvg": load,
+            },
+            "memory": {
+                "totalBytes": mem_total,
+                "usedBytes": mem_used,
+                "availableBytes": mem_avail,
+                "processRssBytes": process_rss,
+            },
+            "storage": {
+                "totalBytes": disk_total,
+                "usedBytes": disk_used,
+                "freeBytes": disk_free,
+                "nimbusFiles": nimbus_files,
+                "nimbusBytes": nimbus_bytes,
+                "vaults": vault_count,
+                "vaultFiles": vault_files,
+                "vaultBytes": vault_bytes,
+                "dbBytes": db_bytes,
+            },
+            "uptime": {
+                "nimbusSeconds": nimbus_uptime,
+                "hostSeconds": host_uptime,
+                "startedAt": app.started_at,
+            },
+            "version": crate::server::VERSION,
+            "now": iso_now(),
+        })))
+    })
+    .await
 }

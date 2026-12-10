@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ChevronRight, Download, Eye, File, Folder, HardDrive, KeyRound, Link2, Pencil, Plus, Search, Settings, Trash2, Upload, Users } from 'lucide-react';
+import { ChevronRight, Download, Eye, File, Folder, HardDrive, KeyRound, LayoutGrid, Link2, List, Pencil, Plus, Search, Settings, Trash2, Upload, Users } from 'lucide-react';
 import { Button, ConfirmDialog, Input, Label, Modal, Select, SpinnerBlock, Switch, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import type { User } from '../lib/types';
@@ -65,6 +65,15 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
   const [entryError, setEntryError] = useState('');
   const [revision, setRevision] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [view, setView] = useState<'list' | 'gallery'>(() =>
+    typeof window !== 'undefined' && window.localStorage.getItem('nimbus.storage.view') === 'gallery' ? 'gallery' : 'list',
+  );
+  function changeView(nextView: 'list' | 'gallery') {
+    setView(nextView);
+    try {
+      window.localStorage.setItem('nimbus.storage.view', nextView);
+    } catch {}
+  }
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const listing = useRef(0);
@@ -261,9 +270,39 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
                   onClick={() => showFolder(breadcrumbs.slice(0, i + 1).join('/'))}>{segment}</button>
               </span>)}
             </nav>
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" aria-hidden="true" />
-              <Input aria-label="Search this folder" placeholder="Search this folder" value={search} onChange={(event) => setSearch(event.target.value)} className="h-9 w-48 pl-8 text-xs" />
+            <div className="flex items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" aria-hidden="true" />
+                <Input aria-label="Search this folder" placeholder="Search this folder" value={search} onChange={(event) => setSearch(event.target.value)} className="h-9 w-44 pl-8 text-xs sm:w-48" />
+              </div>
+              <div className="inline-flex rounded-lg border border-border/50 bg-input/30 p-0.5" role="group" aria-label="File view mode">
+                <button
+                  type="button"
+                  onClick={() => changeView('list')}
+                  aria-pressed={view === 'list'}
+                  aria-label="List view"
+                  title="List view"
+                  className={cn(
+                    'grid size-7 place-items-center rounded-md transition-colors',
+                    view === 'list' ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <List className="size-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => changeView('gallery')}
+                  aria-pressed={view === 'gallery'}
+                  aria-label="Gallery view"
+                  title="Gallery view"
+                  className={cn(
+                    'grid size-7 place-items-center rounded-md transition-colors',
+                    view === 'gallery' ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <LayoutGrid className="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -272,7 +311,65 @@ export default function StoragePage({ user, baseUrl }: { user: User; baseUrl: st
           {!entries.length && !loadingEntries && !entryError ? (
             <p className="p-8 text-center text-sm text-muted-foreground">{filter ? 'No matching files.' : 'This folder is empty.'}</p>
           ) : null}
-          {entries.length ? (
+          {entries.length && view === 'gallery' ? (
+            <div aria-label="Vault files gallery" className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 sm:p-4 md:grid-cols-4 lg:grid-cols-5">
+              {entries.map((entry) => {
+                const isImage = !entry.isDirectory && entry.contentType.startsWith('image/');
+                const label = entry.displayName || basename(entry.path);
+                return (
+                  <div key={entry.path} className="group flex flex-col overflow-hidden rounded-xl border border-border/45 bg-card/60 transition-colors hover:border-primary/40">
+                    {entry.isDirectory ? (
+                      <button
+                        type="button"
+                        onClick={() => showFolder(entry.path)}
+                        className="grid aspect-[4/3] w-full place-items-center bg-secondary/35 text-primary transition-colors group-hover:bg-secondary/55"
+                      >
+                        <Folder className="size-9" aria-hidden="true" />
+                      </button>
+                    ) : isImage ? (
+                      <button
+                        type="button"
+                        onClick={() => setPreview(entry)}
+                        className="relative aspect-[4/3] w-full overflow-hidden bg-black/30"
+                        title={`Preview ${label}`}
+                      >
+                        <img
+                          src={`${fileUrl(vault, entry)}?inline=true`}
+                          alt={label}
+                          loading="lazy"
+                          className="size-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                        />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => (previewable(entry.contentType) ? setPreview(entry) : window.open(fileUrl(vault, entry), '_blank'))}
+                        className="grid aspect-[4/3] w-full place-items-center bg-secondary/30 text-muted-foreground transition-colors group-hover:bg-secondary/50"
+                      >
+                        <File className="size-8" aria-hidden="true" />
+                      </button>
+                    )}
+                    <div className="flex flex-col gap-1.5 p-2.5">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-medium" title={entry.sourceKey || label}>{label}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {entry.isDirectory ? 'Folder' : formatBytes(entry.size)}
+                        </p>
+                      </div>
+                      <div className="flex items-center justify-end gap-0.5 border-t border-border/30 pt-1.5">
+                        {!entry.isDirectory && previewable(entry.contentType) ? <IconAction icon={Eye} label={`Preview ${basename(entry.path)}`} onClick={() => setPreview(entry)} /> : null}
+                        {!entry.isDirectory ? <IconAction icon={Download} label={`Download ${basename(entry.path)}`} href={fileUrl(vault, entry)} /> : null}
+                        {writable && !entry.isDirectory ? <IconAction icon={Link2} label={`Copy temporary link for ${basename(entry.path)}`} onClick={() => copyLink(entry)} disabled={busy} /> : null}
+                        {writable ? <IconAction icon={Pencil} label={`Move or rename ${basename(entry.path)}`} onClick={() => setEditor({ kind: 'move', entry })} disabled={busy} /> : null}
+                        {writable ? <IconAction icon={Trash2} label={`Delete ${basename(entry.path)}`} onClick={() => setRemove(entry)} disabled={busy} /> : null}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+          {entries.length && view === 'list' ? (
             <ul aria-label="Vault files" className="divide-y divide-border/35">
               {entries.map((entry) => (
                 <li key={entry.path} className="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:flex-nowrap sm:px-4">

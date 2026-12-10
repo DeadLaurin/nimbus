@@ -149,15 +149,17 @@ export function Header({
                   </p>
                 </div>
                 <div className="py-1">
-                  <MenuButton icon={House} label="Upload home" onClick={() => onNavigate('home')} />
-                  <MenuButton icon={Images} label="Library" onClick={() => onNavigate('library')} />
-                  {storageEnabled && declutter ? (
-                    <MenuButton icon={HardDrive} label="Storage" onClick={() => { setMenuOpen(false); onNavigate('storage'); }} />
-                  ) : null}
-                  <MenuButton icon={Settings} label="Account settings" onClick={() => onNavigate('settings')} />
-                  {user.role === 'admin' ? (
-                    <MenuButton icon={ShieldCheck} label="Admin console" onClick={() => onNavigate('admin')} />
-                  ) : null}
+                  <div className={declutter ? '' : 'md:hidden'}>
+                    <MenuButton icon={House} label="Upload home" onClick={() => { setMenuOpen(false); onNavigate('home'); }} />
+                    <MenuButton icon={Images} label="Library" onClick={() => { setMenuOpen(false); onNavigate('library'); }} />
+                    {storageEnabled ? (
+                      <MenuButton icon={HardDrive} label="Storage" onClick={() => { setMenuOpen(false); onNavigate('storage'); }} />
+                    ) : null}
+                    {user.role === 'admin' ? (
+                      <MenuButton icon={ShieldCheck} label="Admin console" onClick={() => { setMenuOpen(false); onNavigate('admin'); }} />
+                    ) : null}
+                  </div>
+                  <MenuButton icon={Settings} label="Account settings" onClick={() => { setMenuOpen(false); onNavigate('settings'); }} />
                 </div>
                 <div className="border-t border-border/40 py-1">
                   <MenuButton icon={LogOut} label="Sign out" destructive onClick={onLogout} />
