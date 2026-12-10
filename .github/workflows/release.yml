@@ -21,7 +21,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       should_release: ${{ steps.version.outputs.should_release }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Check whether this version already has a release
@@ -42,18 +42,81 @@ jobs:
             echo "Release ${TAG} does not exist yet; it will be created."
           fi
 
+  binaries:
+    name: Build linux/${{ matrix.arch }} binary
+    needs: version
+    if: needs.version.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            target: x86_64-unknown-linux-gnu
+            cross: false
+          - arch: arm64
+            target: aarch64-unknown-linux-gnu
+            cross: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build embedded frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+          key: ${{ matrix.target }}
+      - name: Install cross linker
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config clang
+      - name: Install cross
+        if: matrix.cross
+        uses: taiki-e/install-action@cross
+      - name: Build binary
+        run: |
+          set -euo pipefail
+          if [[ "${{ matrix.cross }}" == "true" ]]; then
+            cross build --manifest-path backend/Cargo.toml --release --locked --target "${{ matrix.target }}"
+          else
+            cargo build --manifest-path backend/Cargo.toml --release --locked --target "${{ matrix.target }}"
+          fi
+      - name: Package binary
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+          ARCH: ${{ matrix.arch }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          staging="nimbus-${TAG}-linux-${ARCH}"
+          mkdir -p "$staging"
+          cp "backend/target/${TARGET}/release/nimbus" "$staging/nimbus"
+          cp deploy/nimbus.service install.sh README.md CHANGELOG.md SECURITY.md .env.example "$staging/"
+          tar -czf "${staging}.tar.gz" "$staging"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nimbus-linux-${{ matrix.arch }}
+          path: nimbus-${{ needs.version.outputs.tag }}-linux-${{ matrix.arch }}.tar.gz
+          retention-days: 7
+
   publish:
     name: Verify and publish release
-    needs: version
+    needs: [version, binaries]
     if: needs.version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
@@ -61,34 +124,34 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm test
       - run: npm run build
-      - name: Package source and build
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nimbus-linux-*
+          path: artifacts
+          merge-multiple: true
+      - name: Package source
         env:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           set -euo pipefail
           tar -czf "nimbus-${TAG}.tar.gz" \
-            dist server scripts assets docs deploy \
-            package.json package-lock.json Dockerfile compose.yaml install.sh uninstall.sh \
-            README.md CHANGELOG.md SECURITY.md .env.example
+            backend server src assets docs deploy test \
+            package.json package-lock.json index.html tsconfig.json vite.config.ts \
+            Dockerfile compose.yaml install.sh uninstall.sh \
+            README.md CHANGELOG.md SECURITY.md RUST_REWRITE_PLAN.md .env.example
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           set -euo pipefail
-          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
-            gh release create "${TAG}" "nimbus-${TAG}.tar.gz" \
-              --title "Nimbus ${TAG}" \
-              --generate-notes
-          else
-            gh release create "${TAG}" "nimbus-${TAG}.tar.gz" \
-              --title "Nimbus ${TAG}" \
-              --generate-notes \
-              --target "${GITHUB_SHA}"
-          fi
+          gh release create "${TAG}" "nimbus-${TAG}.tar.gz" artifacts/*.tar.gz \
+            --title "Nimbus ${TAG}" \
+            --generate-notes \
+            --target "${GITHUB_SHA}"
 
   docker:
-    name: Publish Docker image
+    name: Publish multi-arch Docker image
     needs: [version, publish]
     if: needs.version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
@@ -96,21 +159,22 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@v4
         with:
           ref: ${{ needs.version.outputs.tag }}
       - name: Resolve lowercase image name
         id: image
         run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Docker metadata
         id: meta
-        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        uses: docker/metadata-action@v5
         with:
           images: ${{ steps.image.outputs.name }}
           tags: |
@@ -119,9 +183,10 @@ jobs:
             type=raw,value=latest
             type=sha,prefix=sha-,format=short
       - name: Build and push
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        uses: docker/build-push-action@v6
         with:
           context: .
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

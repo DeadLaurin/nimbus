@@ -68,7 +68,7 @@ pub struct AppState {
     pub file_limit: i64,
     pub chunk_size: i64,
     pub public_uploads: bool,
-    pub dist: PathBuf,
+    pub frontend: crate::frontend::Frontend,
     trusted_proxies: Vec<IpNet>,
     local_cloudflare_hops: Vec<IpNet>,
     pub upload_slots: Semaphore,
@@ -246,9 +246,11 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
         file_limit: env_number("NIMBUS_DEFAULT_FILE_LIMIT", 500),
         chunk_size: env_number("NIMBUS_CHUNK_SIZE_BYTES", 4 * 1024 * 1024),
         public_uploads: env_bool("NIMBUS_PUBLIC_UPLOADS"),
-        dist: std::env::var_os("NIMBUS_DIST_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("dist")),
+        frontend: crate::frontend::Frontend::new(
+            std::env::var_os("NIMBUS_DIST_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("dist")),
+        ),
         trusted_proxies,
         local_cloudflare_hops,
         passkeys: Default::default(),
@@ -284,12 +286,13 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
             state.clone(),
             crate::ops::logging::middleware,
         ))
-        .layer(middleware::from_fn_with_state(state, policy))
+        .layer(middleware::from_fn_with_state(state.clone(), policy))
         .layer(middleware::from_fn(security_headers));
     let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
     eprintln!(
-        "Nimbus Rust development service listening on {}",
-        listener.local_addr()?
+        "Nimbus Rust service listening on {} (frontend: {})",
+        listener.local_addr()?,
+        state.frontend.source()
     );
     axum::serve(
         listener,

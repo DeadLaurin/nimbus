@@ -1,16 +1,27 @@
 services:
   nimbus:
-    build: .
+    build:
+      context: .
+      args:
+        # Set to 0 for a smaller image without ffmpeg/ghostscript previews.
+        INSTALL_MEDIA_TOOLS: ${INSTALL_MEDIA_TOOLS:-1}
+    image: ghcr.io/deadlaurin/nimbus:latest
     ports:
       - "127.0.0.1:3000:3000"
     environment:
       PORT: "3000"
+      DATA_DIR: /data
       PUBLIC_URL: ${PUBLIC_URL:-}
       NIMBUS_LOG_LEVEL: ${NIMBUS_LOG_LEVEL:-info}
       NIMBUS_PUBLIC_UPLOADS: ${NIMBUS_PUBLIC_UPLOADS:-false}
       NIMBUS_SECURE_COOKIES: ${NIMBUS_SECURE_COOKIES:-false}
+      NIMBUS_TRUSTED_PROXIES: ${NIMBUS_TRUSTED_PROXIES:-}
+      NIMBUS_SECRET: ${NIMBUS_SECRET:-}
     volumes:
-      - nimbus-data:/app/data
+      # Named volumes inherit /data ownership (uid/gid 10001) from the image on
+      # first use. For a bind mount, prepare the host directory first:
+      #   sudo install -d -m 700 -o 10001 -g 10001 /srv/nimbus
+      - nimbus-data:/data
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -21,16 +32,11 @@ services:
     pids_limit: 256
     restart: unless-stopped
     healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
-        ]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
       interval: 30s
       timeout: 3s
-      start_period: 10s
+      start_period: 20s
+      retries: 3
 
 volumes:
   nimbus-data:

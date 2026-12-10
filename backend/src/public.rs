@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::json;
 use subtle::ConstantTimeEq;
 use tower::ServiceExt;
-use tower_http::services::{ServeDir, ServeFile};
+use tower_http::services::ServeFile;
 
 use crate::{
     security,
@@ -764,7 +764,7 @@ async fn drop_details(State(app): State<App>, Path(token): Path<String>) -> Http
 }
 
 async fn drop_page(State(app): State<App>, request: Request) -> HttpResult {
-    spa(&app, request).await
+    Ok(app.frontend.serve(request).await)
 }
 
 async fn avatar(State(app): State<App>, Path(id): Path<String>, request: Request) -> HttpResult {
@@ -795,38 +795,20 @@ async fn robots() -> &'static str {
     "User-agent: *\nDisallow: /\n"
 }
 
+/// Routes with their own handlers must never fall through to the SPA. Keep this
+/// list in sync with `public::routes`, the upload/auth routers and the WebDAV
+/// mount so static files cannot shadow API or legacy share URLs.
+const RESERVED: &[&str] = &[
+    "/api/", "/u/", "/t/", "/fr/", "/p/", "/f/", "/s/", "/d/", "/dav/", "/raw/",
+];
+
 pub async fn fallback(State(app): State<App>, request: Request) -> HttpResult {
     let path = request.uri().path();
-    if path.starts_with("/api/") {
-        return Err(error(Status::NOT_FOUND, "not found"));
-    }
-    if !matches!(
-        *request.method(),
-        axum::http::Method::GET | axum::http::Method::HEAD
-    ) || [
-        "/u/", "/t/", "/fr/", "/p/", "/s/", "/f/", "/assets/", "/raw/",
-    ]
-    .iter()
-    .any(|prefix| path.starts_with(prefix) && *prefix != "/assets/")
+    if path == "/api"
+        || path.starts_with("/api/")
+        || RESERVED.iter().any(|prefix| path.starts_with(prefix))
     {
         return Ok(Status::NOT_FOUND.into_response());
     }
-    if path.starts_with("/assets/") {
-        return Ok(ServeDir::new(&app.dist)
-            .oneshot(request)
-            .await
-            .unwrap()
-            .map(Body::new));
-    }
-    spa(&app, request).await
-}
-
-async fn spa(app: &AppState, request: Request) -> HttpResult {
-    let mut response = ServeFile::new(app.dist.join("index.html"))
-        .oneshot(request)
-        .await
-        .unwrap()
-        .map(Body::new);
-    no_cache(&mut response);
-    Ok(response)
+    Ok(app.frontend.serve(request).await)
 }

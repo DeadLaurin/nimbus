@@ -5,7 +5,9 @@ umask 077
 
 MODE="docker"
 INSTALL_DIR="/opt/nimbus"
+DATA_DIR="/var/lib/nimbus"
 PUBLIC_URL=""
+BINARY=""
 SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
@@ -18,43 +20,30 @@ Usage:
 Options:
   --mode docker|systemd   Deployment style (default: docker)
   --dir PATH              Install directory (default: /opt/nimbus)
+  --data-dir PATH         Runtime data directory (default: /var/lib/nimbus)
+  --binary PATH           Prebuilt Rust `nimbus` binary (systemd mode)
   --url URL               Public origin, e.g. https://share.example.com
   --no-start              Copy/build but do not start the service
   -h, --help              Show this help
 
 Docker mode requires Docker Engine + Compose v2.
-Systemd mode requires Node.js 22.13+ and runs as the "nimbus" user.
+Systemd mode installs the self-contained Rust binary and runs it as the
+"nimbus" user. No Node.js runtime is required on the host: the frontend is
+embedded in the binary and the data directory is the only writable path.
 Managed Caddy is configured from the first-run web wizard after install.
 USAGE
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --mode)
-      MODE="${2:-}"
-      shift 2
-      ;;
-    --dir)
-      INSTALL_DIR="${2:-}"
-      shift 2
-      ;;
-    --url)
-      PUBLIC_URL="${2:-}"
-      shift 2
-      ;;
-    --no-start)
-      NO_START=1
-      shift
-      ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    *)
-      echo "Unknown option: $1" >&2
-      usage >&2
-      exit 1
-      ;;
+    --mode) MODE="${2:-}"; shift 2 ;;
+    --dir) INSTALL_DIR="${2:-}"; shift 2 ;;
+    --data-dir) DATA_DIR="${2:-}"; shift 2 ;;
+    --binary) BINARY="${2:-}"; shift 2 ;;
+    --url) PUBLIC_URL="${2:-}"; shift 2 ;;
+    --no-start) NO_START=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
   esac
 done
 
@@ -68,7 +57,6 @@ if [[ "$MODE" != "docker" && "$MODE" != "systemd" ]]; then
   exit 1
 fi
 
-# Validate --url before it is ever interpolated into .env or a systemd unit.
 if [[ -n "$PUBLIC_URL" ]]; then
   url_pattern='^https?://[][A-Za-z0-9._~:/?#@!$&+,;=%-]+$'
   if [[ ! "$PUBLIC_URL" =~ $url_pattern ]]; then
@@ -77,26 +65,25 @@ if [[ -n "$PUBLIC_URL" ]]; then
   fi
 fi
 
-# Reject control characters in the install directory (newlines/tabs would corrupt
-# the generated systemd unit).
-if [[ "$INSTALL_DIR" =~ [[:cntrl:]] ]]; then
-  echo "Install directory cannot contain control characters." >&2
-  exit 1
-fi
+validate_path() {
+  local label="$1" value="$2"
+  if [[ -z "$value" || "$value" == "/" ]]; then
+    echo "Refusing unsafe $label: $value" >&2
+    exit 1
+  fi
+  if [[ "$value" =~ [[:cntrl:]] || "$value" == *".."* ]]; then
+    echo "$label cannot contain control characters or '..'." >&2
+    exit 1
+  fi
+  if [[ -L "$value" ]]; then
+    echo "Refusing symlinked $label: $value" >&2
+    exit 1
+  fi
+}
 
-if [[ -z "$INSTALL_DIR" || "$INSTALL_DIR" == "/" ]]; then
-  echo "Refusing unsafe install directory: $INSTALL_DIR" >&2
-  exit 1
-fi
-if [[ "$INSTALL_DIR" == *".."* ]]; then
-  echo "Install directory cannot contain '..'" >&2
-  exit 1
-fi
+validate_path "install directory" "$INSTALL_DIR"
+validate_path "data directory" "$DATA_DIR"
 RESOLVED_DIR="$(readlink -m "$INSTALL_DIR")"
-if [[ -L "$INSTALL_DIR" ]]; then
-  echo "Refusing symlinked install directory: $INSTALL_DIR" >&2
-  exit 1
-fi
 if [[ "$RESOLVED_DIR" != "$SOURCE_DIR" ]]; then
   case "$RESOLVED_DIR" in
     /opt/*|/srv/*|/var/lib/*|/home/*) ;;
@@ -104,12 +91,15 @@ if [[ "$RESOLVED_DIR" != "$SOURCE_DIR" ]]; then
   esac
 fi
 INSTALL_DIR="$RESOLVED_DIR"
+DATA_DIR="$(readlink -m "$DATA_DIR")"
+if [[ "$DATA_DIR" == "$INSTALL_DIR" || "$DATA_DIR" == "$INSTALL_DIR"/* ]]; then
+  echo "Data directory must be outside the install directory." >&2
+  exit 1
+fi
 
 ENV_FILE="$INSTALL_DIR/.env"
 
 # set_env_value FILE KEY VALUE
-# Rewrites KEY=VALUE without sed interpolation, so values containing |, &, \
-# or regular-expression characters cannot corrupt the file.
 set_env_value() {
   local file="$1" key="$2" value="$3" tmp
   tmp="$(mktemp "${file}.XXXXXX")"
@@ -124,21 +114,23 @@ set_env_value() {
   chmod 600 "$file"
 }
 
-# render_systemd_unit SRC DST
-# Replaces the literal /opt/nimbus prefix with $INSTALL_DIR without treating
-# the path as a sed/awk replacement expression.
+# The unit ships with the final host layout. Rewrite both paths for --dir and
+# --data-dir without treating them as sed replacement expressions.
 render_systemd_unit() {
-  local src="$1" dst="$2" needle="/opt/nimbus"
-  UNIT_NEEDLE="$needle" UNIT_DIR="$INSTALL_DIR" awk '
-    BEGIN { needle = ENVIRON["UNIT_NEEDLE"]; dir = ENVIRON["UNIT_DIR"]; len = length(needle) }
-    {
-      line = $0; out = ""
+  local src="$1" dst="$2"
+  awk -v ine="/opt/nimbus" -v idir="$INSTALL_DIR" \
+      -v dne="/var/lib/nimbus" -v ddir="$DATA_DIR" '
+    function replace_all(line, needle, dir,   out, i, len) {
+      len = length(needle)
+      if (len == 0) return line
+      out = ""
       while ((i = index(line, needle)) > 0) {
         out = out substr(line, 1, i - 1) dir
         line = substr(line, i + len)
       }
-      print out line
+      return out line
     }
+    { print replace_all(replace_all($0, ine, idir), dne, ddir) }
   ' "$src" > "$dst"
 }
 
@@ -151,6 +143,7 @@ copy_tree() {
     tar -C "$SOURCE_DIR" \
       --exclude=.git \
       --exclude=node_modules \
+      --exclude=backend/target \
       --exclude=data \
       --exclude=dist \
       --exclude=.run \
@@ -161,21 +154,11 @@ copy_tree() {
   if [[ ! -f "$ENV_FILE" ]]; then
     cp "$INSTALL_DIR/.env.example" "$ENV_FILE"
   fi
-  # Secrets live in .env: keep it readable by the service user only.
   chmod 600 "$ENV_FILE"
+  set_env_value "$ENV_FILE" DATA_DIR "$DATA_DIR"
   if [[ -n "$PUBLIC_URL" ]]; then
     set_env_value "$ENV_FILE" PUBLIC_URL "$PUBLIC_URL"
   fi
-}
-
-node_ok() {
-  command -v node >/dev/null 2>&1 || return 1
-  local version
-  version="$(node -p "process.versions.node")"
-  local major minor
-  major="${version%%.*}"
-  minor="$(echo "$version" | cut -d. -f2)"
-  [[ "$major" -gt 22 || ( "$major" -eq 22 && "$minor" -ge 13 ) ]]
 }
 
 install_docker() {
@@ -203,35 +186,58 @@ install_docker() {
   echo "  cd $INSTALL_DIR && docker compose up -d --build"
 }
 
+find_binary() {
+  local candidate
+  if [[ -n "$BINARY" ]]; then
+    [[ -x "$BINARY" ]] || { echo "--binary is not executable: $BINARY" >&2; exit 1; }
+    printf '%s\n' "$BINARY"
+    return
+  fi
+  for candidate in "$SOURCE_DIR/nimbus" "$SOURCE_DIR/backend/target/release/nimbus"; do
+    if [[ -x "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return
+    fi
+  done
+  if command -v cargo >/dev/null 2>&1 && [[ -f "$SOURCE_DIR/backend/Cargo.toml" ]]; then
+    echo "No prebuilt binary found; building the Rust backend..." >&2
+    if [[ ! -f "$SOURCE_DIR/dist/index.html" ]] && command -v npm >/dev/null 2>&1 && [[ -f "$SOURCE_DIR/package.json" ]]; then
+      (cd "$SOURCE_DIR" && npm ci --no-audit --no-fund && npm run build) >&2
+    fi
+    if [[ ! -f "$SOURCE_DIR/dist/index.html" ]]; then
+      echo "dist/index.html is missing: build the frontend with 'npm ci && npm run build' first." >&2
+      exit 1
+    fi
+    (cd "$SOURCE_DIR" && cargo build --release --locked --manifest-path backend/Cargo.toml) >&2
+    printf '%s\n' "$SOURCE_DIR/backend/target/release/nimbus"
+    return
+  fi
+  echo "No nimbus binary found. Pass --binary PATH or place a prebuilt binary next to install.sh." >&2
+  exit 1
+}
+
 install_systemd() {
-  if ! node_ok; then
-    echo "Node.js 22.13+ is required. Install it first: https://nodejs.org/" >&2
-    exit 1
-  fi
-  if ! command -v npm >/dev/null 2>&1; then
-    echo "npm is required." >&2
-    exit 1
-  fi
   if ! command -v systemctl >/dev/null 2>&1; then
     echo "systemd is required for --mode systemd." >&2
     exit 1
   fi
+  local built
+  built="$(find_binary)"
   if ! id nimbus >/dev/null 2>&1; then
-    useradd --system --home-dir "$INSTALL_DIR" --shell /usr/sbin/nologin nimbus
+    useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin nimbus
   fi
+  install -d -m 0700 -o nimbus -g nimbus "$DATA_DIR"
   copy_tree
-  chown -R nimbus:nimbus "$INSTALL_DIR"
-  cd "$INSTALL_DIR"
-  echo "Installing dependencies and building the frontend..."
-  if command -v runuser >/dev/null 2>&1; then
-    runuser -u nimbus -- env HOME="$INSTALL_DIR" npm ci --no-audit --no-fund
-    runuser -u nimbus -- env HOME="$INSTALL_DIR" npm run build
-  else
-    sudo -u nimbus -H npm ci --no-audit --no-fund
-    sudo -u nimbus -H npm run build
-  fi
+  install -m 0755 -o root -g root "$built" "$INSTALL_DIR/nimbus"
+
+  # The checkout is immutable at runtime; only the data directory is writable.
+  chown -R root:root "$INSTALL_DIR"
+  chmod -R a+rX,go-w "$INSTALL_DIR"
+  chown root:root "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
 
   render_systemd_unit "$INSTALL_DIR/deploy/nimbus.service" /etc/systemd/system/nimbus.service
+  chmod 0644 /etc/systemd/system/nimbus.service
   systemctl daemon-reload
   systemctl enable nimbus
   if [[ "${NO_START:-0}" == "1" ]]; then
@@ -241,15 +247,20 @@ install_systemd() {
   systemctl restart nimbus
   echo
   echo "Nimbus is running as the nimbus systemd service."
+  echo "Binary:  $INSTALL_DIR/nimbus"
+  echo "Data:    $DATA_DIR"
   echo "Status:  systemctl status nimbus"
   echo "Logs:    journalctl -u nimbus -f"
-  echo "Update:  enable web updates in Admin → Site settings"
+  echo "Update:  rerun this installer with a rebuilt binary, then restart the service."
   echo "Complete first-run setup in the browser."
 }
 
 echo "Nimbus installer"
 echo "Mode: $MODE"
 echo "Directory: $INSTALL_DIR"
+if [[ "$MODE" == "systemd" ]]; then
+  echo "Data: $DATA_DIR"
+fi
 
 if [[ "$MODE" == "docker" ]]; then
   install_docker

@@ -1,9 +1,11 @@
 mod admin;
 mod api;
 mod auth;
+mod cli_tools;
 mod database;
 mod folders;
 mod framed;
+mod frontend;
 mod invites;
 mod media;
 mod migration;
@@ -95,6 +97,31 @@ enum Command {
         #[arg(long)]
         object_file: PathBuf,
     },
+    /// Import a Zipline v4 JSON export into a stopped Nimbus instance.
+    ImportZipline {
+        /// Zipline export JSON (the `data` envelope is accepted).
+        export: PathBuf,
+        #[arg(long, env = "DATA_DIR", default_value = "data")]
+        data_dir: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Generate missing video poster frames and PDF first-page previews.
+    BackfillThumbnails {
+        #[arg(long, env = "DATA_DIR", default_value = "data")]
+        data_dir: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+        /// Stop after this many files.
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Regenerate thumbnails that already exist.
+        #[arg(long)]
+        force: bool,
+        /// Restrict to `video` or `pdf`.
+        #[arg(long, value_name = "KIND")]
+        kind: Option<String>,
+    },
 }
 
 #[tokio::main]
@@ -131,5 +158,23 @@ async fn main() -> Result<()> {
             key,
             object_file,
         } => silo::verify_object(&silo_db, &bucket, &key, &object_file),
+        Command::ImportZipline {
+            export,
+            data_dir,
+            dry_run,
+        } => cli_tools::import_zipline(&export, &data_dir, dry_run),
+        Command::BackfillThumbnails {
+            data_dir,
+            dry_run,
+            limit,
+            force,
+            kind,
+        } => cli_tools::backfill_thumbnails(cli_tools::Backfill {
+            data_dir: &data_dir,
+            dry_run,
+            limit: limit.unwrap_or(0),
+            force,
+            kind: kind.as_deref(),
+        }),
     }
 }
