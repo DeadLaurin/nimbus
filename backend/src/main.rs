@@ -33,7 +33,39 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum BackupCommand {
+    /// Create a streaming, checksummed backup archive.
+    Create {
+        #[arg(long, env = "DATA_DIR", default_value = "data")]
+        data_dir: PathBuf,
+        #[arg(long, default_value = "core")]
+        scope: String,
+        #[arg(long)]
+        encrypt: bool,
+        #[arg(long, default_value = "manual")]
+        label: String,
+    },
+    /// Verify archive integrity, per-file checksums, and SQLite integrity.
+    Verify { archive: PathBuf },
+    /// Verify an archive, create a safety snapshot, and restore it atomically.
+    Restore {
+        archive: PathBuf,
+        #[arg(long, env = "DATA_DIR", default_value = "data")]
+        data_dir: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        include_storage: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum Command {
+    /// Create, verify, or restore a streaming backup archive.
+    Backup {
+        #[command(subcommand)]
+        command: BackupCommand,
+    },
     /// Start the development Rust service against a Nimbus database.
     Serve {
         #[arg(long, env = "DATA_DIR", default_value = "data")]
@@ -176,5 +208,69 @@ async fn main() -> Result<()> {
             force,
             kind: kind.as_deref(),
         }),
+        Command::Backup { command } => match command {
+            BackupCommand::Create {
+                data_dir,
+                scope,
+                encrypt,
+                label,
+            } => {
+                let scope = ops::backups::Scope::parse(&scope)?;
+                let db = server::open(&data_dir)?;
+                let options = ops::backups::CreateOptions::cli(label, scope, encrypt);
+                let backup = ops::backups::create_backup(&data_dir, &db, &options)?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "name": backup.name,
+                        "path": backup.path.to_string_lossy(),
+                        "size": backup.size,
+                        "createdAt": backup.created_at,
+                        "manifest": backup.manifest,
+                    }))?
+                );
+                Ok(())
+            }
+            BackupCommand::Verify { archive } => {
+                let verified = ops::backups::verify_archive(&archive)?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "valid": true,
+                        "encrypted": verified.encrypted,
+                        "manifest": verified.manifest,
+                    }))?
+                );
+                Ok(())
+            }
+            BackupCommand::Restore {
+                archive,
+                data_dir,
+                dry_run,
+                include_storage,
+            } => {
+                let result = ops::backups::restore_archive(
+                    &data_dir,
+                    &archive,
+                    &ops::backups::RestoreOptions {
+                        include_storage,
+                        dry_run,
+                    },
+                )?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "restored": !dry_run,
+                        "dryRun": dry_run,
+                        "includeStorage": result.include_storage,
+                        "restoredFiles": result.restored_files,
+                        "safetySnapshot": result.safety_snapshot.map(|path| path.to_string_lossy().into_owned()),
+                        "movedOriginalTo": result.moved_original_to.map(|path| path.to_string_lossy().into_owned()),
+                        "manifest": result.manifest,
+                    }))?
+                );
+                Ok(())
+            }
+        },
     }
 }

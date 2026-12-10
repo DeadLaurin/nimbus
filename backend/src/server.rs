@@ -59,6 +59,7 @@ pub type App = Arc<AppState>;
 
 pub struct AppState {
     pub data: PathBuf,
+    pub port: u16,
     pub secret: String,
     pub started_at: String,
     pub public_url: String,
@@ -114,6 +115,12 @@ impl AppState {
             attempts.entry((*key).into()).or_insert((now, 0)).1 += 1;
         }
         true
+    }
+
+    pub fn prune_attempts(&self) {
+        let mut attempts = self.attempts.lock().unwrap();
+        let now = Instant::now();
+        attempts.retain(|_, (last, _)| now.duration_since(*last) < Duration::from_secs(900));
     }
 
     pub fn return_attempts(&self, keys: &[(&str, u32)]) {
@@ -234,6 +241,7 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
     };
     let state = Arc::new(AppState {
         data,
+        port,
         secret,
         started_at: iso_now(),
         public_url: std::env::var("PUBLIC_URL")
@@ -262,6 +270,11 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
         attempts: Mutex::default(),
     });
     tokio::spawn(crate::upload::prune_partials(state.clone()));
+    tokio::spawn(crate::ops::jobs::run(state.clone()));
+    tokio::spawn(crate::ops::backups::scheduler(state.clone()));
+    tokio::spawn(crate::ops::updater::scheduler(state.clone()));
+    tokio::spawn(crate::ops::updater::reconcile_on_boot(state.clone()));
+    tokio::spawn(crate::ops::caddy::ensure_on_boot(state.clone()));
     let app = Router::new()
         .route("/api/health", get(|State(app): State<App>| async move {
             app.run(|_, db| Ok(json_body(json!({ "ok": true, "version": VERSION, "setupRequired": setup_required(db)? })))).await
@@ -275,6 +288,9 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
         .merge(crate::profile::routes())
         .merge(crate::vaults::routes())
         .merge(crate::admin::routes())
+        .merge(crate::ops::backups::routes())
+        .merge(crate::ops::caddy::routes())
+        .merge(crate::ops::updater::routes())
         .fallback(public::fallback)
         .with_state(state.clone())
         .layer(DefaultBodyLimit::max(1024 * 1024))

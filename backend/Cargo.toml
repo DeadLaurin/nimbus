@@ -7,6 +7,9 @@ publish = false
 [dependencies]
 aes-gcm = "0.10"
 anyhow = "1"
+flate2 = "1"
+tar = "0.4"
+zstd = "0.13"
 axum = "0.8"
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
