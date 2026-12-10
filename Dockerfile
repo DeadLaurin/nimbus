@@ -21,7 +21,6 @@ RUN apt-get update \
 
 WORKDIR /src
 COPY backend ./backend
-COPY server ./server
 COPY --from=web /app/dist ./dist
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
