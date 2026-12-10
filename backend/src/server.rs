@@ -78,6 +78,7 @@ pub struct AppState {
     pub partial_uploads: Arc<Mutex<std::collections::HashSet<String>>>,
     pub passkeys: crate::passkeys::Challenges,
     workers: Semaphore,
+    db_pool: Mutex<Vec<Connection>>,
     attempts: Mutex<HashMap<String, (Instant, u32)>>,
 }
 
@@ -89,8 +90,15 @@ impl AppState {
         let permit = self.workers.acquire().await?;
         let app = self.clone();
         let result = tokio::task::spawn_blocking(move || {
-            let mut db = open(&app.data)?;
-            work(&app, &mut db)
+            let mut db = match app.db_pool.lock().unwrap().pop() {
+                Some(conn) => conn,
+                None => open(&app.data)?,
+            };
+            let out = work(&app, &mut db);
+            if db.is_autocommit() {
+                app.db_pool.lock().unwrap().push(db);
+            }
+            out
         })
         .await;
         drop(permit);
@@ -266,7 +274,8 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
         media_slots: Semaphore::new(2),
         logger,
         partial_uploads: Default::default(),
-        workers: Semaphore::new(8),
+        workers: Semaphore::new(16),
+        db_pool: Mutex::new(Vec::with_capacity(16)),
         attempts: Mutex::default(),
     });
     tokio::spawn(crate::upload::prune_partials(state.clone()));
@@ -321,6 +330,10 @@ pub fn open(data: &Path) -> Result<Connection> {
         Connection::open_with_flags(data.join("nimbus.db"), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     connection.busy_timeout(Duration::from_secs(5))?;
     connection.pragma_update(None, "foreign_keys", "ON")?;
+    connection.pragma_update(None, "synchronous", "NORMAL")?;
+    connection.pragma_update(None, "temp_store", "MEMORY")?;
+    connection.pragma_update(None, "mmap_size", 268_435_456_i64)?;
+    connection.pragma_update(None, "cache_size", -16_000_i64)?;
     Ok(connection)
 }
 
