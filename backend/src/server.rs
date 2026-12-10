@@ -60,6 +60,7 @@ pub type App = Arc<AppState>;
 pub struct AppState {
     pub data: PathBuf,
     pub secret: String,
+    pub started_at: String,
     pub public_url: String,
     pub secure_cookies: bool,
     pub max_upload: i64,
@@ -232,6 +233,7 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
     let state = Arc::new(AppState {
         data,
         secret,
+        started_at: iso_now(),
         public_url: std::env::var("PUBLIC_URL")
             .unwrap_or_default()
             .trim_end_matches('/')
@@ -264,6 +266,8 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
         .merge(public::routes())
         .merge(crate::upload::routes())
         .merge(crate::folders::routes())
+        .merge(crate::api::routes())
+        .merge(crate::profile::routes())
         .merge(crate::vaults::routes())
         .fallback(public::fallback)
         .with_state(state.clone())
