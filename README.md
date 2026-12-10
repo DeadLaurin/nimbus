@@ -433,11 +433,11 @@ Managed Caddy can be selected in the first-run wizard in both modes.
 ```bash
 npm run dev        # API + Vite with HMR
 npm run build      # production bundle
-npm test           # 31 API/security/operations tests
+npm test           # API, security, and operations tests
 npx tsc --noEmit   # frontend types
 ```
 
-Stack: Express 5, Node's built-in `node:sqlite`, React 19, Vite 7, Tailwind CSS
+Stack: Express 5, Node's built-in `node:sqlite`, React 19, Vite 8, Tailwind CSS
 v4, TypeScript, Lucide, `@simplewebauthn`, `qrcode`, and `tar`.
 
 ## Versioning and history
