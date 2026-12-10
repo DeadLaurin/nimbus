@@ -306,10 +306,10 @@ pub async fn serve(data_dir: PathBuf, host: String, port: u16) -> Result<()> {
         .layer(middleware::from_fn(security_headers));
     let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
     eprintln!(
-        "Nimbus Rust service listening on {} (frontend: {})",
-        listener.local_addr()?,
-        state.frontend.source()
+        "Nimbus Rust service listening on {}",
+        listener.local_addr()?
     );
+    eprintln!("Nimbus frontend source: {}", state.frontend.source());
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
