@@ -198,13 +198,12 @@ struct Incoming {
 }
 
 fn multipart_error(err: multer::Error) -> HttpError {
-    let status = match err {
+    match err {
         multer::Error::FieldSizeExceeded { .. } | multer::Error::StreamSizeExceeded { .. } => {
-            Status::PAYLOAD_TOO_LARGE
+            error(Status::PAYLOAD_TOO_LARGE, "file too big")
         }
-        _ => Status::BAD_REQUEST,
-    };
-    error(status, err.to_string())
+        _ => error(Status::BAD_REQUEST, err.to_string()),
+    }
 }
 
 async fn read_parts(
@@ -635,7 +634,7 @@ async fn files(app: App, req: RequestInfo, request: Request, source: Source) -> 
             {
                 return Err(error(
                     Status::PAYLOAD_TOO_LARGE,
-                    "upload exceeds the account limits",
+                    "file too big: upload exceeds the account limits",
                 ));
             }
             let options = if owner.folder.is_some() {
