@@ -32,6 +32,8 @@ pub fn init(db: &Connection) -> anyhow::Result<()> {
 
 pub fn routes() -> Router<App> {
     Router::new()
+        .route("/api/storage/openapi.json", get(openapi_spec))
+        .route("/llms.txt", get(llms_txt))
         .route("/api/storage/settings", put(settings))
         .route("/api/storage/vaults", get(list).post(create))
         .route(
@@ -443,4 +445,77 @@ fn blob_path(data: &Path, id: &str) -> PathBuf {
         .join(&id[..2])
         .join(&id[2..4])
         .join(id)
+}
+
+async fn openapi_spec(State(app): State<App>) -> HttpResult {
+    app.run(|_, db| {
+        active(db)?;
+        Ok(json_body(json!({
+            "openapi": "3.1.0",
+            "info": {
+                "title": "Nimbus Storage Vaults API",
+                "version": crate::server::VERSION,
+                "description": "Local-disk File Storage Vaults REST & WebDAV API."
+            },
+            "components": {
+                "securitySchemes": {
+                    "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "nmb_st_..." },
+                    "apiKeyAuth": { "type": "apiKey", "in": "header", "name": "X-API-Key" }
+                }
+            },
+            "paths": {
+                "/api/storage/vaults": {
+                    "get": { "summary": "List accessible storage vaults" },
+                    "post": { "summary": "Create a storage vault" }
+                },
+                "/api/storage/vaults/{vault}": {
+                    "patch": { "summary": "Update vault settings or quota" },
+                    "delete": { "summary": "Delete an empty vault" }
+                },
+                "/api/storage/vaults/{vault}/entries": {
+                    "get": { "summary": "List directory entries (prefix, recursive, search)" },
+                    "post": { "summary": "Create a directory" }
+                },
+                "/api/storage/vaults/{vault}/files": {
+                    "put": { "summary": "Upload or overwrite a file by ?path=..." },
+                    "delete": { "summary": "Delete a file or directory by ?path=..." }
+                },
+                "/api/storage/vaults/{vault}/transfer": {
+                    "post": { "summary": "Move, rename, or copy an entry" }
+                },
+                "/api/storage/vaults/{vault}/entries/{entry}/content": {
+                    "get": { "summary": "Download file bytes (supports Range, ETag)" }
+                },
+                "/api/storage/vaults/{vault}/keys": {
+                    "get": { "summary": "List scoped nmb_st_... keys" },
+                    "post": { "summary": "Create a scoped storage key" }
+                },
+                "/api/storage/download": {
+                    "get": { "summary": "Download via short-lived HMAC-signed URL" }
+                }
+            }
+        })))
+    })
+    .await
+}
+
+async fn llms_txt(State(app): State<App>, Extension(req): Extension<RequestInfo>) -> HttpResult {
+    app.run(move |app, db| {
+        let base = app.site_url(db, &req)?;
+        let storage_on = enabled(db)?;
+        let mut body = format!(
+            "# Nimbus\n\nSelf-hosted file sharing and storage server at {base}.\n\n## Public Endpoints\n- Raw files: {base}/u/<name>\n- Preview pages: {base}/p/<name>\n- Thumbnails: {base}/t/<name>\n- Public galleries: {base}/f/<id>\n- Short links: {base}/s/<code>\n- Folder drops: {base}/d/<token>\n\n## Upload API\n- POST {base}/api/upload (Authorization: nmb_... or Bearer nmb_...)\n- POST {base}/api/upload/partial (resumable chunked uploads)\n- POST {base}/api/shorten (create short links)\n"
+        );
+        if storage_on {
+            body.push_str(&format!(
+                "\n## Storage Vaults (REST & WebDAV)\n- OpenAPI spec: {base}/api/storage/openapi.json\n- REST base: {base}/api/storage/vaults (Authorization: Bearer nmb_st_... or X-API-Key)\n- WebDAV endpoint: {base}/dav/<vault>/ (HTTP Basic Auth with scoped nmb_st_... key)\n"
+            ));
+        }
+        Ok((
+            [(axum::http::header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+            body,
+        )
+            .into_response())
+    })
+    .await
 }

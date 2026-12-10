@@ -1,7 +1,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     fs::{self, File},
-    io::{self, BufRead, BufReader, Seek, Write},
+    io::{self, BufRead, BufReader, Read, Seek, Write},
     path::Path,
 };
 
@@ -694,5 +694,226 @@ fn enable_storage(db: &Connection) -> Result<()> {
         ON CONFLICT(key) DO UPDATE SET value='1',updated_at=excluded.updated_at",
         [iso_now()],
     )?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct ApiBackupInventory {
+    buckets: BTreeMap<String, ApiBackupBucket>,
+}
+
+#[derive(Deserialize)]
+struct ApiBackupBucket {
+    files: Vec<ApiBackupFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApiBackupFile {
+    key: String,
+    #[serde(default)]
+    content_type: Option<String>,
+    size: u64,
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
+    last_modified: Option<String>,
+}
+
+/// Import an API-exported plaintext Silo backup directory (`_silo-inventory.json` + `<bucket>/<key>`)
+/// directly into local Nimbus Storage Vaults. Safe to rerun (skips already-imported matching entries).
+pub fn import_backup(
+    from: &Path,
+    data_dir: &Path,
+    owner_ref: &str,
+    dry_run: bool,
+    enable: bool,
+) -> Result<()> {
+    let from = fs::canonicalize(from).with_context(|| format!("open {}", from.display()))?;
+    let inv_path = from.join("_silo-inventory.json");
+    let inventory: ApiBackupInventory = serde_json::from_reader(BufReader::new(
+        File::open(&inv_path).with_context(|| format!("read {}", inv_path.display()))?,
+    ))
+    .with_context(|| format!("parse {}", inv_path.display()))?;
+
+    let mut total_files: usize = 0;
+    let mut total_bytes: u64 = 0;
+    for (bucket, info) in &inventory.buckets {
+        ensure!(
+            !bucket.is_empty() && !bucket.contains('/') && !bucket.contains(".."),
+            "invalid bucket name {bucket:?}"
+        );
+        for file in &info.files {
+            let trimmed = file.key.trim_start_matches('/');
+            ensure!(
+                !trimmed.is_empty() && virtual_path(trimmed),
+                "invalid object path {:?} in bucket {bucket}",
+                file.key
+            );
+            let src = from.join(bucket).join(trimmed);
+            let meta = fs::metadata(&src)
+                .with_context(|| format!("missing backup file {}", src.display()))?;
+            ensure!(
+                meta.is_file() && meta.len() == file.size,
+                "size mismatch for {} (expected {}, got {})",
+                src.display(),
+                file.size,
+                meta.len()
+            );
+            total_files += 1;
+            total_bytes += file.size;
+        }
+    }
+
+    let data =
+        fs::canonicalize(data_dir).with_context(|| format!("open {}", data_dir.display()))?;
+    let mut db = open(&data)?;
+    super::init(&db)?;
+    let owner_id: String = db
+        .query_row(
+            "SELECT id FROM users WHERE id=?1 OR lower(username)=lower(?1)",
+            [owner_ref],
+            |r| r.get(0),
+        )
+        .optional()?
+        .with_context(|| format!("Nimbus owner {owner_ref:?} not found in users table"))?;
+
+    if dry_run {
+        println!(
+            "{}",
+            serde_json::json!({
+                "dryRun": true,
+                "ownerId": owner_id,
+                "vaults": inventory.buckets.keys().collect::<Vec<_>>(),
+                "files": total_files,
+                "bytes": total_bytes,
+            })
+        );
+        return Ok(());
+    }
+
+    let root = data.join("storage");
+    let staging = root.join("tmp");
+    fs::create_dir_all(&staging)?;
+    let now = iso_now();
+    let mut imported: usize = 0;
+    let mut skipped: usize = 0;
+
+    for (bucket, info) in &inventory.buckets {
+        let vault_id = format!("vlt_{bucket}");
+        db.execute(
+            "INSERT INTO storage_vaults (id, name, owner_id, encrypted, quota_bytes, created_at)
+             VALUES (?1, ?2, ?3, 0, 0, ?4)
+             ON CONFLICT(id) DO NOTHING",
+            params![vault_id, bucket, owner_id, now],
+        )?;
+        let actual_vault_id: String = db.query_row(
+            "SELECT id FROM storage_vaults WHERE id=?1 OR name=?2",
+            params![vault_id, bucket],
+            |r| r.get(0),
+        )?;
+
+        for file in &info.files {
+            let vpath = file.key.trim_start_matches('/');
+            let existing: Option<(i64, i64)> = db
+                .query_row(
+                    "SELECT is_dir, size FROM storage_entries WHERE vault_id=?1 AND path=?2",
+                    params![actual_vault_id, vpath],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            if let Some((0, size)) = existing
+                && size as u64 == file.size
+            {
+                skipped += 1;
+                continue;
+            }
+
+            let src_path = from.join(bucket).join(vpath);
+            let entry_id = format!("ent_{}", super::ops::hex_id());
+            let blob_id = super::ops::hex_id();
+            let dest = blob_path(&data, &blob_id);
+            if let Some(parent) = dest.parent() {
+                fs::create_dir_all(parent)?;
+            }
+
+            let mut reader = BufReader::new(File::open(&src_path)?);
+            let mut temp = NamedTempFile::new_in(&staging)?;
+            let mut hasher = Sha256::new();
+            let mut buf = [0u8; 64 * 1024];
+            let mut copied: u64 = 0;
+            loop {
+                let n = reader.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                temp.write_all(&buf[..n])?;
+                hasher.update(&buf[..n]);
+                copied += n as u64;
+            }
+            ensure!(
+                copied == file.size,
+                "copied size mismatch for {}",
+                src_path.display()
+            );
+            temp.as_file().sync_all()?;
+            temp.persist(&dest).map_err(|e| e.error)?;
+
+            let etag = format!("{:x}", hasher.finalize());
+            let rel_path = format!(
+                "storage/blobs/{}/{}/{}",
+                &blob_id[..2],
+                &blob_id[2..4],
+                blob_id
+            );
+            let mime = file
+                .content_type
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("application/octet-stream");
+            let created = file.created_at.as_deref().unwrap_or(&now);
+            let updated = file.last_modified.as_deref().unwrap_or(created);
+
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute(
+                "INSERT INTO storage_entries
+                 (id, vault_id, path, is_dir, size, etag, content_type, blob_rel_path, encrypted, wrapped_key, uploaded_by, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6, ?7, 0, NULL, ?8, ?9, ?10)
+                 ON CONFLICT(vault_id, path) DO UPDATE SET
+                   size=excluded.size, etag=excluded.etag, content_type=excluded.content_type,
+                   blob_rel_path=excluded.blob_rel_path, encrypted=0, wrapped_key=NULL,
+                   updated_at=excluded.updated_at",
+                params![
+                    entry_id,
+                    actual_vault_id,
+                    vpath,
+                    file.size as i64,
+                    etag,
+                    mime,
+                    rel_path,
+                    owner_id,
+                    created,
+                    updated
+                ],
+            )?;
+            tx.commit()?;
+            imported += 1;
+        }
+    }
+
+    if enable {
+        enable_storage(&db)?;
+    }
+
+    println!(
+        "{}",
+        serde_json::json!({
+            "imported": imported,
+            "skipped": skipped,
+            "vaults": inventory.buckets.len(),
+            "bytes": total_bytes,
+            "storageEnabled": enable,
+        })
+    );
     Ok(())
 }

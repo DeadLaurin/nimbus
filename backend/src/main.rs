@@ -118,6 +118,21 @@ enum Command {
         #[arg(long)]
         enable_storage: bool,
     },
+    /// Import an API-exported plaintext Silo backup directory into local Nimbus Vaults.
+    ImportSiloBackup {
+        #[arg(long)]
+        from: PathBuf,
+        #[arg(long, env = "DATA_DIR")]
+        data_dir: PathBuf,
+        /// Nimbus user ID or username who will own the imported Vaults.
+        #[arg(long)]
+        owner: String,
+        #[arg(long)]
+        dry_run: bool,
+        /// Enable Vault storage after a successful import.
+        #[arg(long)]
+        enable_storage: bool,
+    },
     /// Verify a tracked Silo object from a local raw object file.
     VerifySiloObject {
         #[arg(long)]
@@ -184,6 +199,13 @@ async fn main() -> Result<()> {
             dry_run,
             enable_storage,
         } => vaults::install::run(&from, &data_dir, &mapping, dry_run, enable_storage),
+        Command::ImportSiloBackup {
+            from,
+            data_dir,
+            owner,
+            dry_run,
+            enable_storage,
+        } => vaults::install::import_backup(&from, &data_dir, &owner, dry_run, enable_storage),
         Command::VerifySiloObject {
             silo_db,
             bucket,

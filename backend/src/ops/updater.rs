@@ -491,59 +491,6 @@ pub fn read_job_and_log(data: &Path) -> Value {
     json!({"job": job, "log": log})
 }
 
-pub fn reconcile(app: &AppState, db: &Connection) -> Result<Value, HttpError> {
-    let Some(job) = read_job(&app.data) else {
-        return Ok(Value::Null);
-    };
-    if !running_job(&job) {
-        return Ok(job);
-    }
-    let status = status_value(app, db)?;
-    let target = job["toCommit"].as_str().map(str::to_owned).or_else(|| {
-        job["latest"]
-            .as_str()
-            .and_then(|latest| latest.split_whitespace().next())
-            .map(str::to_owned)
-    });
-    if let Some(target) = target
-        && status["commit"].as_str() == Some(target.as_str())
-    {
-        let mut finished = job;
-        finished["status"] = json!("success");
-        finished["step"] = json!("complete");
-        finished["behind"] = json!(0);
-        finished["ahead"] = json!(0);
-        finished["available"] = json!(false);
-        finished["finishedAt"] = json!(iso_now());
-        finished["updatedAt"] = json!(iso_now());
-        finished["error"] = json!(null);
-        write_job(&app.data, &finished)
-            .map_err(|reason| error(Status::INTERNAL_SERVER_ERROR, reason))?;
-        append_job_log(
-            &app.data,
-            &format!("reconciled update job after restart commit={target}"),
-        );
-        return Ok(finished);
-    }
-    let started = job["updatedAt"]
-        .as_str()
-        .or_else(|| job["startedAt"].as_str())
-        .and_then(crate::server::parse_date)
-        .unwrap_or_else(crate::server::now_ms);
-    if crate::server::now_ms() - started > 30 * 60_000 {
-        let mut failed = job;
-        failed["status"] = json!("failed");
-        failed["step"] = json!("interrupted");
-        failed["finishedAt"] = json!(iso_now());
-        failed["updatedAt"] = json!(iso_now());
-        failed["error"] = json!("update job was interrupted before the new server became healthy");
-        write_job(&app.data, &failed)
-            .map_err(|reason| error(Status::INTERNAL_SERVER_ERROR, reason))?;
-        return Ok(failed);
-    }
-    Ok(job)
-}
-
 fn require_admin(req: &RequestInfo) -> Result<(), HttpError> {
     let identity = auth::require_session(req)?;
     if !identity.admin {
@@ -590,46 +537,4 @@ async fn apply_handler(
 async fn job_handler(State(app): State<App>, Extension(req): Extension<RequestInfo>) -> HttpResult {
     require_admin(&req)?;
     Ok(json_body(read_job_and_log(&app.data)))
-}
-
-/// Reconcile an interrupted job shortly after boot.
-pub async fn reconcile_on_boot(app: App) {
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    let _ = app
-        .run(|app, db| {
-            let _ = reconcile(app, db);
-            Ok(())
-        })
-        .await;
-}
-
-/// Automatic update checks run every six hours after the first ten minutes.
-pub async fn scheduler(app: App) {
-    tokio::time::sleep(Duration::from_secs(10 * 60)).await;
-    let mut timer = tokio::time::interval(Duration::from_secs(6 * 60 * 60));
-    loop {
-        timer.tick().await;
-        let _ = app
-            .run(|app, db| {
-                if setting(db, "updates_enabled")?.as_deref() != Some("1")
-                    || setting(db, "auto_update")?.as_deref() != Some("1")
-                {
-                    return Ok(());
-                }
-                if read_job(&app.data).is_some_and(|job| running_job(&job)) {
-                    return Ok(());
-                }
-                let Ok(status) = check_for_update(app, db) else {
-                    return Ok(());
-                };
-                if status["available"] == json!(true)
-                    && status["dirty"] != json!(true)
-                    && status["ahead"].as_i64().unwrap_or(0) <= 0
-                {
-                    let _ = start_update(app, db);
-                }
-                Ok(())
-            })
-            .await;
-    }
 }
