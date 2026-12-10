@@ -81,13 +81,17 @@ struct File {
     size: i64,
     uploaded_public: bool,
     caption: Option<String>,
+    frame_mode: Option<String>,
+    frame_css: Option<String>,
+    frame_slice: i64,
     frame_width: i64,
+    page_css: Option<String>,
     encrypted: bool,
     wrapped_key: Option<String>,
 }
 
 impl File {
-    const FIELDS: &str = "id,user_id,name,original_name,mime,path,thumbnail,frame_image,expires_at,max_views,views,protected,password_hash,quarantined,size,uploaded_public,page_caption,frame_width,encrypted,wrapped_key";
+    const FIELDS: &str = "id,user_id,name,original_name,mime,path,thumbnail,frame_image,expires_at,max_views,views,protected,password_hash,quarantined,size,uploaded_public,page_caption,frame_mode,frame_css,frame_slice,frame_width,page_css,encrypted,wrapped_key";
 
     fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
@@ -108,9 +112,13 @@ impl File {
             size: r.get(14)?,
             uploaded_public: r.get(15)?,
             caption: r.get(16)?,
-            frame_width: r.get(17)?,
-            encrypted: r.get(18)?,
-            wrapped_key: r.get(19)?,
+            frame_mode: r.get(17)?,
+            frame_css: r.get(18)?,
+            frame_slice: r.get::<_, Option<i64>>(19)?.unwrap_or(22),
+            frame_width: r.get::<_, Option<i64>>(20)?.unwrap_or(18),
+            page_css: r.get(21)?,
+            encrypted: r.get(22)?,
+            wrapped_key: r.get(23)?,
         })
     }
 
@@ -564,10 +572,34 @@ async fn preview(
             else if file.mime.starts_with("audio/") {format!("<audio src=\"{raw}\" controls></audio>")}
             else if file.mime=="application/pdf" {format!("<iframe title=\"{title}\" src=\"{raw}\"></iframe>")}
             else {String::new()};
-        let caption=file.caption.as_deref().map(escape).unwrap_or_default();
-        let frame=if file.frame.is_some() {format!(" style=\"border: {}px solid transparent; border-image: url('/fr/{}') 20 stretch;\"",file.frame_width.clamp(1,100),encode(&file.name).replace('\'',"%27"))} else {String::new()};
+        let caption=file.caption.as_deref().map(str::trim).filter(|s|!s.is_empty());
+        let note=caption.map(|c|format!("<p class=\"note\">{}</p>",escape(c))).unwrap_or_default();
+        let frame_css=match file.frame_mode.as_deref() {
+            Some("image") if file.frame.is_some() => {
+                let ver=file.frame.as_deref()
+                    .and_then(|p| std::path::Path::new(p).file_stem().and_then(|s| s.to_str()))
+                    .and_then(|s|s.rsplit('-').next())
+                    .unwrap_or("1");
+                let url=format!("/fr/{}?v={}",encode(&file.name),encode(ver)).replace('"',"%22");
+                let width=file.frame_width.clamp(1,100);
+                let slice=file.frame_slice.clamp(1,49);
+                Some(format!("border:{width}px solid transparent;border-image:url(\"{url}\") {slice}% / {width}px stretch;background:transparent"))
+            }
+            Some("css") => file.frame_css.as_deref().map(str::trim).filter(|s|!s.is_empty()).map(str::to_string),
+            _ => None,
+        };
+        let page_css=file.page_css.as_deref().map(str::trim).filter(|s|!s.is_empty());
+        let mut style=String::new();
+        if let Some(css)=&frame_css {
+            style.push_str(&format!(".framed{{{css}}}"));
+        }
+        if let Some(css)=page_css {
+            style.push_str(&format!("body{{{css}}}"));
+        }
+        let style_tag=if style.is_empty() {String::new()} else {format!("<style>{style}</style>")};
+        let fig_class=if frame_css.is_some() {" class=\"framed\""} else {""};
         let mut response=Html(format!(
-            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><meta property=\"og:title\" content=\"{title}\"><meta property=\"og:image\" content=\"{base}{thumb}\"><meta property=\"og:url\" content=\"{base}/p/{}\"><meta name=\"robots\" content=\"noindex,nofollow,noarchive\"></head><body><main><h1>{title}</h1><div{frame}>{media}</div><p>{caption}</p><a href=\"{raw}\" download>Download</a></main></body></html>",
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><meta property=\"og:title\" content=\"{title}\"><meta property=\"og:image\" content=\"{base}{thumb}\"><meta property=\"og:url\" content=\"{base}/p/{}\"><meta name=\"robots\" content=\"noindex,nofollow,noarchive\">{style_tag}</head><body><main><h1>{title}</h1><figure{fig_class}>{media}<figcaption><strong>{title}</strong></figcaption></figure>{note}<a href=\"{raw}\" download>Download</a></main></body></html>",
             encode(&file.name),
         )).into_response();
         no_cache(&mut response);
