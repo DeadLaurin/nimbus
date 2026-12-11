@@ -239,11 +239,50 @@ fn redirect(status: Status, target: &str) -> HttpResult {
     Ok(response)
 }
 
+const NIMBUS_LOGO_SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" aria-hidden=\"true\"><rect width=\"64\" height=\"64\" rx=\"15\" fill=\"#e9a24b\"/><g transform=\"translate(14 14) scale(1.5)\" fill=\"none\" stroke=\"#1b140b\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 13v8\"/><path d=\"M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242\"/><path d=\"m8 17 4-4 4 4\"/></g></svg>";
+
+const NIMBUS_PAGE_CSS: &str = ":root{color-scheme:dark;--bg:oklch(0.09 0.01 260);--fg:oklch(0.95 0 0);--card:oklch(0.12 0.01 260);--muted:oklch(0.68 0.01 260);--line:oklch(0.25 0.01 260);--input:oklch(0.18 0.01 260);--primary:oklch(0.75 0.15 55);--primary-fg:oklch(0.12 0.01 260);--danger:oklch(0.62 0.2 25)}*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(860px 520px at 80% -10%,color-mix(in oklch,var(--primary) 10%,transparent),transparent 65%),var(--bg);color:var(--fg);font-family:\"Geist\",ui-sans-serif,system-ui,-apple-system,\"Segoe UI\",sans-serif;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-bottom:1px solid color-mix(in oklch,var(--line) 65%,transparent);background:color-mix(in oklch,var(--bg) 84%,transparent);backdrop-filter:blur(18px);position:sticky;top:0;z-index:10}.brand{display:flex;align-items:center;gap:10px;min-width:0;font-weight:650;letter-spacing:-.025em;color:inherit;text-decoration:none;border-radius:10px}.brand svg{width:30px;height:30px;flex:none;border-radius:8px}.brand-name{display:block;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}.brand-sub{display:block;margin-top:1px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);border-radius:10px;background:color-mix(in oklch,var(--card) 86%,transparent);color:var(--fg);padding:8px 13px;font-size:12.5px;font-weight:600;text-decoration:none;cursor:pointer;transition:border-color .15s ease,background .15s ease,transform .15s ease}.btn:hover{border-color:color-mix(in oklch,var(--primary) 55%,var(--line));background:color-mix(in oklch,var(--card) 100%,transparent)}.btn.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-fg);font-weight:700}.btn.primary:hover{filter:brightness(1.06)}.wrap{width:min(1200px,100%);margin:0 auto;padding:28px 18px 72px}.folder-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px;padding-bottom:18px;border-bottom:1px solid color-mix(in oklch,var(--line) 55%,transparent)}.folder-title{display:flex;align-items:center;gap:12px;min-width:0}.folder-dot{width:14px;height:14px;border-radius:999px;flex:none;box-shadow:0 0 0 4px color-mix(in oklch,var(--line) 45%,transparent)}.folder-head h1{margin:0;font-size:clamp(22px,3vw,30px);font-weight:700;letter-spacing:-.03em;line-height:1.15;overflow-wrap:anywhere}.folder-meta{margin:6px 0 0;color:var(--muted);font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;border:1px solid color-mix(in oklch,var(--line) 75%,transparent);background:color-mix(in oklch,var(--card) 80%,transparent);color:var(--muted);font-size:11.5px;font-weight:550}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}.tile{display:flex;flex-direction:column;border:1px solid color-mix(in oklch,var(--line) 72%,transparent);border-radius:14px;background:color-mix(in oklch,var(--card) 82%,transparent);overflow:hidden;text-decoration:none;color:inherit;transition:border-color .16s ease,transform .16s ease,box-shadow .16s ease}.tile:hover{border-color:color-mix(in oklch,var(--primary) 55%,var(--line));transform:translateY(-2px);box-shadow:0 16px 40px rgba(0,0,0,.35)}.thumb{position:relative;aspect-ratio:4/3;background:oklch(0.07 0.01 260);overflow:hidden;display:grid;place-items:center}.thumb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .25s ease}.tile:hover .thumb img{transform:scale(1.03)}.thumb-badge{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1px solid color-mix(in oklch,var(--line) 80%,transparent);background:color-mix(in oklch,var(--card) 90%,transparent);color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.tile-meta{padding:11px 12px 12px;display:flex;flex-direction:column;gap:4px;border-top:1px solid color-mix(in oklch,var(--line) 42%,transparent)}.tile-name{font-size:13px;font-weight:600;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tile-sub{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--muted)}.empty{border:1px dashed color-mix(in oklch,var(--line) 80%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 55%,transparent);padding:56px 24px;text-align:center;color:var(--muted)}.empty strong{display:block;color:var(--fg);font-size:16px;margin-bottom:6px}.center-wrap{min-height:100dvh;display:grid;place-items:center;padding:24px}.card{width:min(420px,100%);border:1px solid color-mix(in oklch,var(--line) 75%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 86%,transparent);padding:26px;box-shadow:0 28px 80px rgba(0,0,0,.38)}.card-brand{display:flex;align-items:center;gap:10px;margin-bottom:18px}.card-brand svg{width:32px;height:32px;border-radius:8px;flex:none}.card h1{margin:0 0 8px;font-size:20px;font-weight:700;letter-spacing:-.025em}.card p{margin:0 0 16px;color:var(--muted);font-size:13.5px;line-height:1.55}.alert{margin:0 0 14px;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in oklch,var(--danger) 50%,transparent);background:color-mix(in oklch,var(--danger) 14%,transparent);color:oklch(0.92 0.05 25);font-size:12.5px}.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}.field span{font-size:12px;font-weight:600;color:var(--muted)}.field input{width:100%;border:1px solid var(--line);border-radius:10px;background:var(--input);color:var(--fg);padding:10px 12px;font-size:14px;outline:none}.field input:focus{border-color:var(--primary);box-shadow:0 0 0 3px color-mix(in oklch,var(--primary) 22%,transparent)}.full{width:100%}@media (max-width:540px){.bar{padding:10px 14px}.wrap{padding:20px 14px 56px}.grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}}";
+
+fn safe_hex_color(value: &str) -> &str {
+    let bytes = value.as_bytes();
+    if matches!(bytes.len(), 4 | 7 | 9)
+        && bytes[0] == b'#'
+        && bytes[1..].iter().all(|b| b.is_ascii_hexdigit())
+    {
+        value
+    } else {
+        "#e9a24b"
+    }
+}
+
+fn file_kind_label(mime: &str, name: &str) -> &'static str {
+    if mime.starts_with("image/") {
+        "Image"
+    } else if mime.starts_with("video/") {
+        "Video"
+    } else if mime.starts_with("audio/") {
+        "Audio"
+    } else if mime == "application/pdf" || name.to_ascii_lowercase().ends_with(".pdf") {
+        "PDF"
+    } else if mime.starts_with("text/") {
+        "Text"
+    } else {
+        "File"
+    }
+}
+
 fn page(title: &str, body: &str) -> Response {
-    Html(format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{}</title></head><body>{body}</body></html>",
+    let mut response = Html(format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex,nofollow,noarchive\"><meta name=\"theme-color\" content=\"#101014\"><title>{}</title><style>{NIMBUS_PAGE_CSS}</style></head><body>{body}</body></html>",
         escape(title),
-    )).into_response()
+    ))
+    .into_response();
+    let _ = tag(
+        &mut response,
+        "content-security-policy",
+        "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'",
+    );
+    response
 }
 
 fn no_cache(response: &mut Response) {
@@ -280,14 +319,15 @@ fn unavailable(
 
 fn gate(file: &File, bad_password: bool) -> Response {
     let message = if bad_password {
-        "<p>That password does not match.</p>"
+        "<div class=\"alert\">That password does not match.</div>"
     } else {
         ""
     };
     let mut response = page(
         "Protected file",
         &format!(
-            "<main><h1>Protected file</h1>{message}<form action=\"{}/unlock\" method=\"post\"><label>Password <input type=\"password\" name=\"password\" autocomplete=\"current-password\" required></label><button>Unlock</button></form></main>",
+            "<div class=\"center-wrap\"><main class=\"card\"><div class=\"card-brand\">{NIMBUS_LOGO_SVG}<div><span class=\"brand-name\">Nimbus</span><span class=\"brand-sub\">Protected file</span></div></div><h1>Protected file</h1><p>Enter the password to unlock <strong>{}</strong>.</p>{message}<form action=\"{}/unlock\" method=\"post\"><label class=\"field\"><span>Password</span><input type=\"password\" name=\"password\" autocomplete=\"current-password\" autofocus required></label><button class=\"btn primary full\" type=\"submit\">Unlock</button></form></main></div>",
+            escape(file.label()),
             file.raw_url(),
         ),
     );
@@ -653,7 +693,10 @@ async fn short_link(
             |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional()?;
         let Some((url,expires,active,max,clicks))=row else {return Ok((Status::NOT_FOUND,"Link not found").into_response());};
         if !active || expires.as_deref().and_then(parse_date).is_some_and(|t|t<=now_ms()) || (max>0&&clicks>=max) {
-            let mut response=page("Link unavailable · Nimbus","<main><h1>Link unavailable</h1><p>This short link is disabled, expired, or has reached its click limit.</p></main>");
+            let mut response=page(
+                "Link unavailable · Nimbus",
+                &format!("<div class=\"center-wrap\"><main class=\"card\"><div class=\"card-brand\">{NIMBUS_LOGO_SVG}<div><span class=\"brand-name\">Nimbus</span><span class=\"brand-sub\">Short link</span></div></div><h1>Link unavailable</h1><p>This short link is disabled, expired, or has reached its click limit.</p><a class=\"btn full\" href=\"/\">Open Nimbus</a></main></div>"),
+            );
             *response.status_mut()=Status::GONE;
             return Ok(response);
         }
@@ -756,28 +799,91 @@ pub(crate) struct DropState {
 }
 
 async fn gallery(State(app): State<App>, Path(id): Path<String>) -> HttpResult {
-    app.run(move |_,db| {
-        if locked(db)? {return Ok((Status::SERVICE_UNAVAILABLE,"Lockdown active").into_response());}
-        let Some(folder)=Folder::lookup(db,&id,false)?.filter(|folder|folder.public) else {return Ok((Status::NOT_FOUND,"Folder not found").into_response());};
-        let previews=setting(db,"preview_pages")?.as_deref()!=Some("0");
-        let mut stmt=db.prepare(&format!("SELECT {} FROM files WHERE folder_id=?1 AND quarantined=0 AND (expires_at IS NULL OR expires_at>?2) ORDER BY created_at DESC LIMIT 200",File::FIELDS))?;
-        let files=stmt.query_map(params![id,iso_now()],File::read)?.collect::<rusqlite::Result<Vec<_>>>()?;
-        let site=setting(db,"site_name")?.unwrap_or_else(||"Nimbus".into());
-        let mut body=format!("<header><a class=\"brand\" href=\"/\">{}</a></header><main><h1>{}</h1><p>Shared by @{}</p>",escape(&site),escape(&folder.name),escape(&folder.username));
-        if let Some(token)=folder.token.as_deref().filter(|_|folder.drop_state(db).is_ok_and(|state|state.reason.is_none())) {
-            body.push_str(&format!("<p><a href=\"/d/{}\">Upload files</a></p>",encode(token)));
+    app.run(move |_, db| {
+        if locked(db)? {
+            return Ok((Status::SERVICE_UNAVAILABLE, "Lockdown active").into_response());
         }
-        if files.is_empty() {body.push_str("<p>This folder is empty.</p>");}
-        for file in files {
-            let href=if previews {format!("/p/{}",encode(&file.name))} else {file.raw_url()};
-            let visual=if !file.protected&&file.thumbnail.is_some() {format!("<img src=\"/t/{}\" alt=\"\" loading=\"lazy\">",encode(&file.name))} else {String::new()};
-            body.push_str(&format!("<article><a href=\"{href}\">{visual}{}</a></article>",escape(file.label())));
+        let Some(folder) = Folder::lookup(db, &id, false)?.filter(|folder| folder.public) else {
+            return Ok((Status::NOT_FOUND, "Folder not found").into_response());
+        };
+        let previews = setting(db, "preview_pages")?.as_deref() != Some("0");
+        let mut stmt = db.prepare(&format!(
+            "SELECT {} FROM files WHERE folder_id=?1 AND quarantined=0 AND (expires_at IS NULL OR expires_at>?2) ORDER BY created_at DESC LIMIT 200",
+            File::FIELDS
+        ))?;
+        let files = stmt
+            .query_map(params![id, iso_now()], File::read)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let site = setting(db, "site_name")?.unwrap_or_else(|| "Nimbus".into());
+        let site_escaped = escape(&site);
+        let folder_escaped = escape(&folder.name);
+        let dot_color = safe_hex_color(&folder.color);
+        let total_bytes: i64 = files.iter().map(|f| f.size.max(0)).sum();
+        let count_label = if files.len() == 1 {
+            "1 file".to_string()
+        } else {
+            format!("{} files", files.len())
+        };
+        let upload_btn = folder
+            .token
+            .as_deref()
+            .filter(|_| folder.drop_state(db).is_ok_and(|state| state.reason.is_none()))
+            .map(|token| {
+                format!(
+                    "<a class=\"btn primary\" href=\"/d/{}\">Upload files</a>",
+                    encode(token)
+                )
+            })
+            .unwrap_or_default();
+
+        let mut body = format!(
+            "<header class=\"bar\"><a class=\"brand\" href=\"/\" title=\"Open {site_escaped}\">{NIMBUS_LOGO_SVG}<div><span class=\"brand-name\">{site_escaped}</span><span class=\"brand-sub\">Public folder</span></div></a><div class=\"actions\">{upload_btn}</div></header><main class=\"wrap\"><section class=\"folder-head\"><div><div class=\"folder-title\"><span class=\"folder-dot\" style=\"background:{dot_color}\"></span><h1>{folder_escaped}</h1></div><p class=\"folder-meta\"><span>Shared by @{}</span><span class=\"pill\">{count_label}</span><span class=\"pill\">{}</span></p></div></section>",
+            escape(&folder.username),
+            format_bytes(total_bytes),
+        );
+
+        if files.is_empty() {
+            body.push_str(
+                "<div class=\"empty\"><strong>This folder is empty</strong><span>Files shared in this folder will appear here.</span></div>",
+            );
+        } else {
+            body.push_str("<section class=\"grid\">");
+            for file in files {
+                let href = if previews {
+                    format!("/p/{}", encode(&file.name))
+                } else {
+                    file.raw_url()
+                };
+                let label = escape(file.label());
+                let kind = file_kind_label(&file.mime, &file.name);
+                let visual = if file.protected {
+                    "<span class=\"thumb-badge\">Protected</span>".to_string()
+                } else if file.thumbnail.is_some() {
+                    format!(
+                        "<img src=\"/t/{}\" alt=\"\" loading=\"lazy\">",
+                        encode(&file.name)
+                    )
+                } else if file.mime.starts_with("image/") {
+                    format!(
+                        "<img src=\"{}\" alt=\"\" loading=\"lazy\">",
+                        file.raw_url()
+                    )
+                } else {
+                    format!("<span class=\"thumb-badge\">{kind}</span>")
+                };
+                body.push_str(&format!(
+                    "<a class=\"tile\" href=\"{href}\" title=\"{label}\"><div class=\"thumb\">{visual}</div><div class=\"tile-meta\"><span class=\"tile-name\">{label}</span><div class=\"tile-sub\"><span>{}</span><span>{kind}</span></div></div></a>",
+                    format_bytes(file.size),
+                ));
+            }
+            body.push_str("</section>");
         }
         body.push_str("</main>");
-        let mut response=page(&folder.name,&body);
+        let mut response = page(&format!("{} · {}", folder.name, site), &body);
         no_cache(&mut response);
         Ok(response)
-    }).await
+    })
+    .await
 }
 
 async fn drop_details(State(app): State<App>, Path(token): Path<String>) -> HttpResult {
