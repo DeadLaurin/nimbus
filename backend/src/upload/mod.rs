@@ -33,6 +33,7 @@ use options::Options;
 const MAX_FILES: i64 = 20;
 const MULTIPART_SLACK: i64 = 1024 * 1024;
 const DRAIN_LIMIT: usize = 256 * 1024;
+const FOLDER_DROP_RATE_LIMIT: u32 = 300;
 
 pub(super) async fn drain_small_body(request: Request) {
     let content_length = header_str(request.headers(), "content-length")
@@ -597,9 +598,9 @@ async fn files(app: App, req: RequestInfo, request: Request, source: Source) -> 
     let origin = source.clone();
     let preflight = app
         .run(move |app, db| {
-            if matches!(origin, Source::Drop(_)) {
+            if matches!(origin, Source::Drop(_)) && !who.is_admin() {
                 let key = format!("folder-drop:{}", who.ip);
-                if !app.reserve(&[(&key, 30)]) {
+                if !app.reserve(&[(&key, FOLDER_DROP_RATE_LIMIT)]) {
                     return Err(error(
                         Status::TOO_MANY_REQUESTS,
                         "too many upload attempts, try again later",
