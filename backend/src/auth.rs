@@ -520,6 +520,8 @@ async fn bootstrap(State(app): State<App>, Extension(req): Extension<RequestInfo
             "name":setting(db,"site_name")?.unwrap_or_else(||"Nimbus".into()),"version":VERSION,
             "setupRequired":setup_required(db)?,"container":std::path::Path::new("/.dockerenv").exists(),
             "siteUrl":app.site_url(db,&req)?,"publicUploads":public_uploads,"lockdown":lockdown,
+            "snowfall":setting(db,"snowfall")?.as_deref()==Some("1"),
+            "snowfallIntensity":number_setting(db,"snowfall_intensity",100)?.clamp(5,800),
             "publicUploadLimits":{"maxUploadBytes":number_setting(db,"public_max_upload_bytes",app.max_upload)?,
                 "quotaBytes":number_setting(db,"public_quota_bytes",app.quota)?,"fileLimit":number_setting(db,"public_file_limit",app.file_limit)?},
             "invitesEnabled":setting(db,"invites_enabled")?.as_deref()!=Some("0"),

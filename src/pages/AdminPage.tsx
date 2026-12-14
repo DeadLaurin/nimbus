@@ -30,6 +30,7 @@ import {
   ShieldCheck,
   ShieldAlert,
   ShieldOff,
+  Snowflake,
   Terminal,
   Trash2,
   UserRound,
@@ -2784,6 +2785,8 @@ function SiteSettingsTab({
     invitesEnabled: true,
     previewPages: true,
     lockdown: false,
+    snowfall: false,
+    snowfallIntensity: 100,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -2821,6 +2824,8 @@ function SiteSettingsTab({
           invitesEnabled: s.invites_enabled !== '0',
           previewPages: s.preview_pages !== '0',
           lockdown: s.lockdown === '1',
+          snowfall: s.snowfall === '1',
+          snowfallIntensity: Number(s.snowfall_intensity ?? 100),
         });
       })
       .catch((caught) => setError(message(caught)));
@@ -2862,6 +2867,8 @@ function SiteSettingsTab({
         invites_enabled: form.invitesEnabled,
         preview_pages: form.previewPages,
         lockdown: form.lockdown,
+        snowfall: form.snowfall,
+        snowfall_intensity: form.snowfallIntensity,
       });
       await onSettingsChanged();
       onDataChanged();
@@ -2914,6 +2921,31 @@ function SiteSettingsTab({
             <p className="mt-1 text-[10px] text-muted-foreground">Extensions match case-insensitively; MIME entries can use exact values or prefixes such as image/*. Existing files are unaffected.</p>
           </div>
         </div>
+      </section>
+
+      <section className="glass-card rounded-2xl p-4">
+        <label className="flex items-center gap-3">
+          <Snowflake className="size-4 shrink-0 text-primary" aria-hidden="true" />
+          <span className="flex-1">
+            <span className="flex items-center gap-2 text-sm font-semibold">Snowfall <Badge variant="outline">Experimental</Badge></span>
+            <span className="mt-1 block text-2xs text-muted-foreground">Show falling snow and a snowman clearing the bottom of every page for everyone. Visitors who prefer reduced motion see a still scene.</span>
+          </span>
+          <Switch checked={form.snowfall} onCheckedChange={(value) => set('snowfall', value)} label="Site-wide snowfall" />
+        </label>
+        {form.snowfall && (
+          <div className="mt-4 border-t border-border/40 pt-3">
+            <div className="flex items-center gap-2 text-xs">
+              <label htmlFor="snow-intensity" className="font-medium">Snowfall intensity</label>
+              <output htmlFor="snow-intensity" className="tabular-nums text-primary">{form.snowfallIntensity}%</output>
+              <button type="button" className="ml-auto text-muted-foreground hover:text-foreground disabled:opacity-50"
+                disabled={form.snowfallIntensity === 100} onClick={() => set('snowfallIntensity', 100)}>Reset to 100%</button>
+            </div>
+            <input id="snow-intensity" type="range" min={5} max={800} step={5}
+              className="mt-2 w-full cursor-pointer accent-primary" value={form.snowfallIntensity}
+              aria-valuetext={form.snowfallIntensity + '%'} onChange={(event) => set('snowfallIntensity', event.target.valueAsNumber)} />
+            <div className="flex justify-between text-2xs text-muted-foreground"><span>Subtle</span><span>Blizzard</span></div>
+          </div>
+        )}
       </section>
 
       <section className={cn('glass-card rounded-2xl', form.lockdown && 'border-destructive/40')}>

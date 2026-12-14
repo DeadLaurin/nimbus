@@ -44,6 +44,8 @@ export interface Bootstrap {
   publicUploads: boolean;
   publicUploadLimits: { maxUploadBytes: number; quotaBytes: number; fileLimit: number };
   lockdown: boolean;
+  snowfall: boolean;
+  snowfallIntensity: number;
   invitesEnabled: boolean;
   previewPages: boolean;
   maxUploadBytes: number;

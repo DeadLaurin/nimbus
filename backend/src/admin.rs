@@ -1660,6 +1660,8 @@ fn settings_defaults(app: &AppState) -> Vec<(&'static str, String)> {
         ("lockdown", "0".into()),
         ("invites_enabled", "1".into()),
         ("preview_pages", "1".into()),
+        ("snowfall", "0".into()),
+        ("snowfall_intensity", "100".into()),
         ("chunk_size_bytes", app.chunk_size.to_string()),
         ("blocked_file_types", String::new()),
         ("folder_public_uploads", "1".into()),
@@ -1832,8 +1834,20 @@ async fn update_settings(
             "lockdown",
             "invites_enabled",
             "preview_pages",
+            "snowfall",
         ] {
             assign_bool(&mut changes, key);
+        }
+        if let Some(value) = object.get("snowfall_intensity") {
+            let Some(intensity) = value.as_u64().filter(|n| (5..=800).contains(n)) else {
+                return Err(fail(
+                    "Snowfall intensity must be between 5 and 800 percent".into(),
+                ));
+            };
+            changes.insert(
+                "snowfall_intensity".into(),
+                Value::String(intensity.to_string()),
+            );
         }
         assign_number(&mut changes, "chunk_size_bytes", 262144)?;
         if let Some(value) = changes.get("chunk_size_bytes").and_then(Value::as_str) {

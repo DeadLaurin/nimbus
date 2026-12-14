@@ -1169,6 +1169,28 @@ test('original filenames and preview links work, and preview pages can be disabl
   assert.match(previewHtml, /<img src="\/u\//);
   assert.match(previewHtml, /class="brand" href="\/"/);
   assert.doesNotMatch(previewHtml, /class="pdf"/);
+  assert.doesNotMatch(previewHtml, /nimbus-snow/);
+  const setSnow = (cookie, snowfall, intensity) => json('/api/admin/settings', {
+    method: 'PATCH',
+    headers: auth(cookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ snowfall, snowfall_intensity: intensity }),
+  });
+  assert.equal((await setSnow(aliceCookie, true)).response.status, 403);
+  assert.equal((await json('/api/bootstrap')).body.snowfall, false);
+  assert.equal((await json('/api/bootstrap')).body.snowfallIntensity, 100);
+  assert.equal((await setSnow(adminCookie, true, 801)).response.status, 400);
+  assert.equal((await setSnow(adminCookie, true, 800)).body.settings.snowfall, '1');
+  assert.equal((await json('/api/bootstrap')).body.snowfallIntensity, 800);
+  assert.equal((await json('/api/bootstrap')).body.snowfall, true);
+  const winter = await api(new URL(file.previewUrl).pathname);
+  const winterHtml = await winter.text();
+  assert.match(winterHtml, /<nimbus-snow data-intensity="800">/);
+  const nonce = winterHtml.match(/<script nonce="([^"]+)" src="\/snow\.js\?v=2"/)?.[1];
+  assert.ok(nonce);
+  assert.ok(winter.headers.get('content-security-policy').includes(`script-src 'nonce-${nonce}'`));
+  assert.equal((await setSnow(adminCookie, false, 100)).body.settings.snowfall, '0');
+  assert.equal((await json('/api/bootstrap')).body.snowfall, false);
+
 
   const pdfForm = new FormData();
   pdfForm.append(

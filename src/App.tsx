@@ -140,6 +140,20 @@ function NimbusApp() {
   const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
 
+  useEffect(() => {
+    if (!bootstrap?.snowfall) return;
+    if (!customElements.get('nimbus-snow') && !document.querySelector('script[src="/snow.js?v=2"]')) {
+      const script = document.createElement('script');
+      script.src = '/snow.js?v=2';
+      script.onerror = () => script.remove();
+      document.head.append(script);
+    }
+    const snow = document.createElement('nimbus-snow');
+    snow.dataset.intensity = String(bootstrap.snowfallIntensity ?? 100);
+    document.body.append(snow);
+    return () => snow.remove();
+  }, [bootstrap?.snowfall, bootstrap?.snowfallIntensity]);
+
   const refreshBootstrap = useCallback(async () => {
     try {
       const next = await api.get<Bootstrap>('/api/bootstrap');

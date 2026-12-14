@@ -271,18 +271,36 @@ fn file_kind_label(mime: &str, name: &str) -> &'static str {
     }
 }
 
-fn page(title: &str, body: &str) -> Response {
+// Authorize only the bundled animation, never scripts from uploaded files.
+fn snow(db: &Connection) -> anyhow::Result<(String, String)> {
+    if setting(db, "snowfall")?.as_deref() != Some("1") {
+        return Ok((String::new(), String::new()));
+    }
+    let intensity = number_setting(db, "snowfall_intensity", 100)?.clamp(5, 800);
+    let nonce = security::random_id(18);
+    Ok((
+        format!(
+            r#"<nimbus-snow data-intensity="{intensity}"></nimbus-snow><script nonce="{nonce}" src="/snow.js?v=2" defer></script>"#
+        ),
+        format!(" script-src 'nonce-{nonce}';"),
+    ))
+}
+
+fn page(db: &Connection, title: &str, body: &str) -> anyhow::Result<Response> {
+    let (effect, policy) = snow(db)?;
     let mut response = Html(format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex,nofollow,noarchive\"><meta name=\"theme-color\" content=\"#101014\"><title>{}</title><style>{NIMBUS_PAGE_CSS}</style></head><body>{body}</body></html>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex,nofollow,noarchive\"><meta name=\"theme-color\" content=\"#101014\"><title>{}</title><style>{NIMBUS_PAGE_CSS}</style></head><body>{body}{effect}</body></html>",
         escape(title),
     ))
     .into_response();
-    let _ = tag(
+    tag(
         &mut response,
         "content-security-policy",
-        "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'",
-    );
-    response
+        &format!(
+            "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self';{policy}"
+        ),
+    )?;
+    Ok(response)
 }
 
 fn no_cache(response: &mut Response) {
@@ -317,23 +335,24 @@ fn unavailable(
     })
 }
 
-fn gate(file: &File, bad_password: bool) -> Response {
+fn gate(db: &Connection, file: &File, bad_password: bool) -> anyhow::Result<Response> {
     let message = if bad_password {
         "<div class=\"alert\">That password does not match.</div>"
     } else {
         ""
     };
     let mut response = page(
+        db,
         "Protected file",
         &format!(
             "<div class=\"center-wrap\"><main class=\"card\"><div class=\"card-brand\">{NIMBUS_LOGO_SVG}<div><span class=\"brand-name\">Nimbus</span><span class=\"brand-sub\">Protected file</span></div></div><h1>Protected file</h1><p>Enter the password to unlock <strong>{}</strong>.</p>{message}<form action=\"{}/unlock\" method=\"post\"><label class=\"field\"><span>Password</span><input type=\"password\" name=\"password\" autocomplete=\"current-password\" autofocus required></label><button class=\"btn primary full\" type=\"submit\">Unlock</button></form></main></div>",
             escape(file.label()),
             file.raw_url(),
         ),
-    );
+    )?;
     *response.status_mut() = Status::UNAUTHORIZED;
     no_cache(&mut response);
-    response
+    Ok(response)
 }
 
 #[derive(Deserialize)]
@@ -377,7 +396,7 @@ async fn unlock(
             .as_deref()
             .filter(|hash| security::verify_password(&form.password, hash))
         else {
-            return Ok(gate(&file, true));
+            return Ok(gate(db, &file, true)?);
         };
         app.return_attempts(&limits);
         let value = security::unlock_token(&app.secret, &file.id, hash);
@@ -456,7 +475,7 @@ async fn serve_asset(
         if kind != Asset::Frame && !owner && !file.unlocked(app,cookie(&headers,&file.unlock_cookie())) {
             return Ok(AssetReply::Response(if kind == Asset::Thumbnail {
                 (Status::UNAUTHORIZED,"Protected file").into_response()
-            } else {gate(&file,false)}));
+            } else {gate(db,&file,false)?}));
         }
         let (directory,source)=match kind {
             Asset::Raw => ("uploads",file.path.as_str()),
@@ -667,14 +686,15 @@ async fn preview(
                 "<figure{fig_class}>{media}<figcaption><strong>{title}</strong><span>{size_str}{views_str}</span></figcaption></figure>{note}"
             )
         };
+        let (effect, policy) = snow(db)?;
         let mut response=Html(format!(
-            "<!doctype html>\n<html lang=\"en\"><head><!--email_off--><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex,nofollow,noarchive\"><title>{title} · {site_name}</title><meta property=\"og:title\" content=\"{title}\"><meta property=\"og:type\" content=\"{og_type}\"><meta property=\"og:image\" content=\"{base}{thumb}\"><meta property=\"og:url\" content=\"{base}/p/{}\"><meta name=\"theme-color\" content=\"#101014\"><style>:root{{color-scheme:dark;--bg:oklch(0.09 0.01 260);--fg:oklch(0.95 0 0);--card:oklch(0.12 0.01 260);--muted:oklch(0.68 0.01 260);--line:oklch(0.25 0.01 260);--primary:oklch(0.75 0.15 55);--primary-fg:oklch(0.12 0.01 260)}}*{{box-sizing:border-box}}body{{margin:0;min-height:100dvh;background:radial-gradient(800px 520px at 78% -10%,color-mix(in oklch,var(--primary) 9%,transparent),transparent 65%),var(--bg);color:var(--fg);font-family:\"Geist\",ui-sans-serif,system-ui,-apple-system,\"Segoe UI\",sans-serif;font-size:14px;line-height:1.5}}.bar{{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;border-bottom:1px solid color-mix(in oklch,var(--line) 65%,transparent);background:color-mix(in oklch,var(--bg) 86%,transparent);backdrop-filter:blur(18px);position:sticky;top:0;z-index:2}}.brand{{display:flex;align-items:center;gap:10px;min-width:0;font-weight:650;letter-spacing:-.025em;color:inherit;text-decoration:none;border-radius:10px}}.brand svg{{width:30px;height:30px;flex:none;border-radius:8px}}.brand-name{{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}.brand-sub{{display:block;margin-top:1px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}}.actions{{display:flex;gap:7px;flex-wrap:wrap}}.btn{{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;background:color-mix(in oklch,var(--card) 84%,transparent);color:var(--fg);padding:7px 10px;font-size:12px;font-weight:550;text-decoration:none}}.btn.primary{{background:var(--primary);border-color:var(--primary);color:var(--primary-fg);font-weight:700}}main{{width:min(1080px,100%);margin:0 auto;padding:22px 16px 60px}}figure{{margin:0;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 78%,transparent);overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.32)}}img,video{{display:block;width:100%;max-height:76dvh;object-fit:contain;background:oklch(0.07 0.01 260)}}audio{{width:calc(100% - 32px);margin:32px 16px}}.document{{display:grid;place-items:center;min-height:340px;gap:12px;background:oklch(0.07 0.01 260);color:var(--muted);text-align:center;padding:28px}}figcaption{{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 16px;border-top:1px solid color-mix(in oklch,var(--line) 45%,transparent);font-size:12px;color:var(--muted)}}figcaption strong{{color:var(--fg);font-weight:600;overflow-wrap:anywhere}}.note{{margin:14px auto 0;max-width:70ch;padding:0 4px;text-align:center;white-space:pre-line;color:var(--muted);font-size:13px;line-height:1.65}}{extra_frame_css}{extra_page_css}.pdf{{overflow:hidden;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 78%,transparent)}}.pdf-bar{{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid color-mix(in oklch,var(--line) 55%,transparent)}}.pdf-stage{{position:relative;height:clamp(480px,74dvh,960px)}}.pdf-stage iframe{{display:block;width:100%;height:100%;border:0;background:#fff}}.pdf-foot{{display:flex;justify-content:space-between;gap:10px;padding:9px 13px;font-size:10px;color:var(--muted)}}</style></head><body><header class=\"bar\"><a class=\"brand\" href=\"/\" title=\"Open {site_name}\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" aria-hidden=\"true\"><rect width=\"64\" height=\"64\" rx=\"15\" fill=\"#e9a24b\"/><g transform=\"translate(14 14) scale(1.5)\" fill=\"none\" stroke=\"#1b140b\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 13v8\"/><path d=\"M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242\"/><path d=\"m8 17 4-4 4 4\"/></g></svg><div><span class=\"brand-name\">{site_name}</span><span class=\"brand-sub\">File preview</span></div></a><div class=\"actions\"><a class=\"btn\" href=\"{raw}\">Raw file</a><a class=\"btn primary\" href=\"{raw}\" download>Download</a></div></header><main>{main_body}</main></body></html>",
+            "<!doctype html>\n<html lang=\"en\"><head><!--email_off--><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex,nofollow,noarchive\"><title>{title} · {site_name}</title><meta property=\"og:title\" content=\"{title}\"><meta property=\"og:type\" content=\"{og_type}\"><meta property=\"og:image\" content=\"{base}{thumb}\"><meta property=\"og:url\" content=\"{base}/p/{}\"><meta name=\"theme-color\" content=\"#101014\"><style>:root{{color-scheme:dark;--bg:oklch(0.09 0.01 260);--fg:oklch(0.95 0 0);--card:oklch(0.12 0.01 260);--muted:oklch(0.68 0.01 260);--line:oklch(0.25 0.01 260);--primary:oklch(0.75 0.15 55);--primary-fg:oklch(0.12 0.01 260)}}*{{box-sizing:border-box}}body{{margin:0;min-height:100dvh;background:radial-gradient(800px 520px at 78% -10%,color-mix(in oklch,var(--primary) 9%,transparent),transparent 65%),var(--bg);color:var(--fg);font-family:\"Geist\",ui-sans-serif,system-ui,-apple-system,\"Segoe UI\",sans-serif;font-size:14px;line-height:1.5}}.bar{{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;border-bottom:1px solid color-mix(in oklch,var(--line) 65%,transparent);background:color-mix(in oklch,var(--bg) 86%,transparent);backdrop-filter:blur(18px);position:sticky;top:0;z-index:2}}.brand{{display:flex;align-items:center;gap:10px;min-width:0;font-weight:650;letter-spacing:-.025em;color:inherit;text-decoration:none;border-radius:10px}}.brand svg{{width:30px;height:30px;flex:none;border-radius:8px}}.brand-name{{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}.brand-sub{{display:block;margin-top:1px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}}.actions{{display:flex;gap:7px;flex-wrap:wrap}}.btn{{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;background:color-mix(in oklch,var(--card) 84%,transparent);color:var(--fg);padding:7px 10px;font-size:12px;font-weight:550;text-decoration:none}}.btn.primary{{background:var(--primary);border-color:var(--primary);color:var(--primary-fg);font-weight:700}}main{{width:min(1080px,100%);margin:0 auto;padding:22px 16px 60px}}figure{{margin:0;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 78%,transparent);overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.32)}}img,video{{display:block;width:100%;max-height:76dvh;object-fit:contain;background:oklch(0.07 0.01 260)}}audio{{width:calc(100% - 32px);margin:32px 16px}}.document{{display:grid;place-items:center;min-height:340px;gap:12px;background:oklch(0.07 0.01 260);color:var(--muted);text-align:center;padding:28px}}figcaption{{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 16px;border-top:1px solid color-mix(in oklch,var(--line) 45%,transparent);font-size:12px;color:var(--muted)}}figcaption strong{{color:var(--fg);font-weight:600;overflow-wrap:anywhere}}.note{{margin:14px auto 0;max-width:70ch;padding:0 4px;text-align:center;white-space:pre-line;color:var(--muted);font-size:13px;line-height:1.65}}{extra_frame_css}{extra_page_css}.pdf{{overflow:hidden;border:1px solid color-mix(in oklch,var(--line) 70%,transparent);border-radius:18px;background:color-mix(in oklch,var(--card) 78%,transparent)}}.pdf-bar{{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid color-mix(in oklch,var(--line) 55%,transparent)}}.pdf-stage{{position:relative;height:clamp(480px,74dvh,960px)}}.pdf-stage iframe{{display:block;width:100%;height:100%;border:0;background:#fff}}.pdf-foot{{display:flex;justify-content:space-between;gap:10px;padding:9px 13px;font-size:10px;color:var(--muted)}}</style></head><body><header class=\"bar\"><a class=\"brand\" href=\"/\" title=\"Open {site_name}\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" aria-hidden=\"true\"><rect width=\"64\" height=\"64\" rx=\"15\" fill=\"#e9a24b\"/><g transform=\"translate(14 14) scale(1.5)\" fill=\"none\" stroke=\"#1b140b\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 13v8\"/><path d=\"M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242\"/><path d=\"m8 17 4-4 4 4\"/></g></svg><div><span class=\"brand-name\">{site_name}</span><span class=\"brand-sub\">File preview</span></div></a><div class=\"actions\"><a class=\"btn\" href=\"{raw}\">Raw file</a><a class=\"btn primary\" href=\"{raw}\" download>Download</a></div></header><main>{main_body}</main>{effect}</body></html>",
             encode(&file.name),
         )).into_response();
         tag(
             &mut response,
             "content-security-policy",
-            "default-src 'none'; img-src 'self' data:; media-src 'self'; frame-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'",
+            &format!("default-src 'none'; img-src 'self' data:; media-src 'self'; frame-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self';{policy}"),
         )?;
         no_cache(&mut response);
         Ok(response)
@@ -693,10 +713,10 @@ async fn short_link(
             |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional()?;
         let Some((url,expires,active,max,clicks))=row else {return Ok((Status::NOT_FOUND,"Link not found").into_response());};
         if !active || expires.as_deref().and_then(parse_date).is_some_and(|t|t<=now_ms()) || (max>0&&clicks>=max) {
-            let mut response=page(
+            let mut response=page(&tx,
                 "Link unavailable · Nimbus",
                 &format!("<div class=\"center-wrap\"><main class=\"card\"><div class=\"card-brand\">{NIMBUS_LOGO_SVG}<div><span class=\"brand-name\">Nimbus</span><span class=\"brand-sub\">Short link</span></div></div><h1>Link unavailable</h1><p>This short link is disabled, expired, or has reached its click limit.</p><a class=\"btn full\" href=\"/\">Open Nimbus</a></main></div>"),
-            );
+            )?;
             *response.status_mut()=Status::GONE;
             return Ok(response);
         }
@@ -879,7 +899,7 @@ async fn gallery(State(app): State<App>, Path(id): Path<String>) -> HttpResult {
             body.push_str("</section>");
         }
         body.push_str("</main>");
-        let mut response = page(&format!("{} · {}", folder.name, site), &body);
+        let mut response = page(db, &format!("{} · {}", folder.name, site), &body)?;
         no_cache(&mut response);
         Ok(response)
     })
