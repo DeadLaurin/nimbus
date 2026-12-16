@@ -12,9 +12,8 @@ Nimbus intentionally starts empty. There is no demo, seed user, or sample data.
 
 Managed Caddy downloads a checksum-verified Caddy binary into
 `data/caddy/caddy`, writes `data/caddy/Caddyfile`, and supervises the process.
-It needs ports 80 and 443 plus DNS that points at the host. On systemd, the
-provided unit grants `CAP_NET_BIND_SERVICE` so a non-root service can bind those
-ports.
+It needs ports 80 and 443 plus DNS that points at the host. The packaged systemd unit drops Linux capabilities. Use a separate reverse
+proxy to bind privileged ports.
 
 ## Accounts and limits
 
@@ -40,83 +39,58 @@ the reporter, and delete a reported file or short link.
 
 ## Backups
 
-Admin → Backups can create a compressed snapshot containing:
+Keep server archives private. They contain a SQLite snapshot, uploads,
+thumbnails, frames and avatars, plus the file-backed instance secret and Caddy
+configuration when present. Scheduled backups use Core scope and retain TOTP
+material. Full scope adds Vault files. The legacy admin backup format strips
+TOTP, recovery codes and invites. All formats omit sessions and pending login
+challenges. Store the effective instance secret separately if supplied through
+the environment.
 
+For a complete recovery copy, supply a separate `NIMBUS_BACKUP_KEY` through a
+protected environment file or a secret manager. Run the following as the
+service account with access to the data directory. Use the archive path printed
+by the create command.
+
+```bash
+nimbus backup create --data-dir /var/lib/nimbus --scope full --encrypt
+nimbus backup verify /path/to/archive
+nimbus backup restore /path/to/archive --data-dir /var/lib/nimbus --include-storage --dry-run
 ```
-manifest.json
-nimbus.db
-uploads/
-thumbnails/
-frames/
-avatars/
-```
-
-The database snapshot is produced with SQLite `VACUUM INTO` and then stripped of
-sessions and pending challenge rows. API tokens are already hashed.
-
-Backups are stored in `data/backups`. Automatic backups are enabled by default,
-run at the configured interval, and retain the configured number of snapshots.
 
 ### Restore
 
-Restore is manual by design:
+Test recovery in an isolated directory first. Stop Nimbus before restoring to
+the active data directory. Preserve the existing environment, encryption keys
+and a separate recovery copy. The restore process needs permission to create
+a sibling directory and rename the data directory. Use a Full archive for
+`--include-storage`. Confirm ownership and paths before restarting.
 
 ```bash
-sudo systemctl stop nimbus
-cd /opt/nimbus
-cp -a data data.before-restore
-rm -rf data
-mkdir data
-tar -xzf /path/to/nimbus-....tar.gz -C data
-# Keep instance secrets and the runtime directory structure.
-cp data.before-restore/.nimbus-secret data/.nimbus-secret
-mkdir -p data/backups data/logs data/caddy data/partials data/tmp
-sudo systemctl start nimbus
+nimbus backup restore /path/to/archive --data-dir /var/lib/nimbus --include-storage
 ```
-
-The instance secret is not included in backups. If it is lost, existing unlock
-cookies and some encrypted state become invalid; sessions are already omitted.
 
 ## Updates
 
-The update feature is intended for git checkouts, not containers. Enable it in
-Admin → Site settings, then use Admin → Server.
-
-Requirements:
-
-- Nimbus runs from a git checkout.
-- The working tree is clean.
-- The service user can `git fetch`, run `npm ci`, and write `dist/`.
-- Git has credentials for the private repository. Prefer `NIMBUS_GITHUB_TOKEN`
-  (contents read-only is sufficient) so no token is written to `.git/config`.
-- A process manager restarts Nimbus after exit.
-
-Recommended `NIMBUS_UPDATE_RESTART_CMD`:
-
-```bash
-NIMBUS_UPDATE_RESTART_CMD="sudo systemctl restart nimbus"
-```
-
-Without it, the updater sends SIGTERM to the old process, waits for it to exit,
-and starts a detached replacement. A supervisor may start the replacement first;
-the updater detects a healthy server and does not double-start it.
-
-An automatic mode checks every six hours and installs when the tree is clean and
-the branch is behind. A backup is created before every update. In containers the
-API refuses web updates; rebuild the image instead.
+Back up the instance and verify the archive first. For systemd, install a
+verified release binary and restart the service. When building from source,
+run `npm ci`, `npm run build` and
+`cargo build --release --locked --manifest-path backend/Cargo.toml` in order.
+The Rust binary embeds the frontend. Keep the previous binary for rollback.
+For Docker, rebuild and recreate the container with the existing data volume.
+Keep legacy web updates disabled. The Rust distribution omits the Node update
+runner.
 
 ### systemd
 
 ```bash
-sudo useradd --system --home /opt/nimbus --shell /usr/sbin/nologin nimbus
-sudo chown -R nimbus:nimbus /opt/nimbus
-sudo cp deploy/nimbus.service /etc/systemd/system/nimbus.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now nimbus
+sudo ./install.sh --mode systemd --binary ./nimbus --dir /opt/nimbus --data-dir /var/lib/nimbus
 ```
 
-`/opt/nimbus/.env` is optional; it is loaded automatically by
-`scripts/start.mjs`.
+The service reads the optional root-only `/opt/nimbus/.env`. Keep the
+installation read-only for the service user. Install verified releases through
+the host administrator. Allow incoming traffic on the application port only
+from loopback and the actual reverse proxy. Restrict setup to trusted clients.
 
 ## Logs
 
@@ -129,30 +103,22 @@ Caddy output is in `data/logs/caddy.log` and Caddy access logs are
 
 ## Importing from Zipline
 
-Use `scripts/import-zipline.mjs` for a Zipline v4 export. Stop Nimbus, copy the
-Zipline uploads into `data/uploads/`, and run the script with the export JSON:
+Back up the instance and stop Nimbus. Copy the original files into the
+uploads directory. Run these commands as the service account.
 
 ```bash
-node scripts/import-zipline.mjs /path/to/export.json --dry-run
-node scripts/import-zipline.mjs /path/to/export.json
+nimbus import-zipline /path/to/export.json --data-dir /var/lib/nimbus --dry-run
+nimbus import-zipline /path/to/export.json --data-dir /var/lib/nimbus
+nimbus backfill-thumbnails --data-dir /var/lib/nimbus
 ```
 
-The utility uses the checkout's `DATA_DIR`, preserves existing admin ownership,
-creates migrated users with temporary passwords and forced password changes, and
-regenerates thumbnails. Take a backup first and test with `--dry-run`.
-
-Imported accounts first see a blocking password-change screen; their files are
-loaded as soon as the temporary password is replaced. The generated passwords are
-written to `/tmp/nimbus-import-report.json`, so copy them somewhere safe before
-the next import run overwrites that file. Administrators can also reset a password
-from **Admin → Users**.
-
-After an import, run `node scripts/backfill-thumbnails.mjs` to create poster
-frames for videos and first-page previews for PDFs.
+The importer prints the path to a private report containing temporary
+passwords. Distribute credentials securely, then remove the report. Imported
+users must change their passwords on first login.
 
 ## Media thumbnails
 
-Image thumbnails are generated with the bundled `sharp` library. Videos and PDFs
+The Rust backend generates image thumbnails. Videos and PDFs
 need two optional host tools:
 
 - `ffmpeg` / `ffprobe` — captures a poster frame about one second into a video
@@ -170,13 +136,12 @@ Without them uploads still work; those files fall back to a type icon. Existing
 files can be backfilled at any time:
 
 ```bash
-node scripts/backfill-thumbnails.mjs --dry-run
-node scripts/backfill-thumbnails.mjs
+nimbus backfill-thumbnails --data-dir /var/lib/nimbus --dry-run
+nimbus backfill-thumbnails --data-dir /var/lib/nimbus
 ```
 
 Options: `--limit N`, `--force` (regenerate existing previews), and
-`--kind video|pdf`. The script uses the checkout's `DATA_DIR` and can run while
-the service is up.
+`--kind video|pdf`. Run this maintenance command while Nimbus is stopped.
 
 ## Uninstall
 
@@ -193,10 +158,13 @@ It is irreversible. `--yes` is required for non-interactive use.
 
 ## Per-user backups
 
-Admin → Backups → **Back up a single user** creates a scoped archive containing
-only that account's database rows, uploads, thumbnails, and avatar. The full
-backup button still captures the whole server. Both use the same retention and
-manual-restore process.
+Admin → Backups → **Back up a single user** creates an administrator-only
+archive for manual account recovery. It retains that user's files, credentials
+in hashed or public-key form, preferences, folders and short links. It omits
+Vault data, settings, audit logs, 2FA secrets, invites and the instance secret.
+Encrypted uploads still need the original instance secret. Treat older
+single-account exports as sensitive server backups. The restore command
+rejects single-account archives to protect the other accounts.
 
 ## Lockdown
 
@@ -258,7 +226,7 @@ journalctl -u nimbus -n 5 | grep '"ip"'
 The image is intentionally update-agnostic: rebuild from the source checkout with
 `docker compose up -d --build`. Managed Caddy is best run on a host with its own
 systemd service; when Nimbus is in Docker, terminate TLS in another proxy. The
-container listens on port 3000 and stores all mutable data in `/app/data`.
+container listens on port 3000 and stores all mutable data in `/data`.
 
 ```bash
 docker compose up -d --build
@@ -266,8 +234,7 @@ docker compose up -d --build
 
 Docker updates are a source rebuild: pull the checkout or release archive on the
 host, then rerun `docker compose up -d --build`. The in-app git updater is
-disabled in containers by design. Use systemd on the host if you want in-app
-updates and managed Caddy.
+disabled in containers by design.
 
 ## Installer
 
@@ -278,7 +245,6 @@ sudo ./install.sh --mode docker --dir /opt/nimbus
 sudo ./install.sh --mode systemd --dir /opt/nimbus --url https://share.example.com
 ```
 
-The systemd installer creates the `nimbus` service user, copies the checkout
-(including `.git` for web updates), runs `npm ci` and the production build,
-installs the unit, and starts it. The Docker installer copies the build context
+The systemd installer creates the `nimbus` service user, installs the Rust binary
+and the systemd unit, and starts the service. The Docker installer copies the build context
 and runs Compose.

@@ -130,6 +130,12 @@ render_systemd_unit() {
       }
       return out line
     }
+    /^ProtectHome=/ && (idir ~ /^\/home\// || ddir ~ /^\/home\//) {
+      print "ProtectHome=tmpfs"
+      if (idir ~ /^\/home\//) print "BindReadOnlyPaths=" idir
+      if (ddir ~ /^\/home\//) print "BindPaths=" ddir
+      next
+    }
     { print replace_all(replace_all($0, ine, idir), dne, ddir) }
   ' "$src" > "$dst"
 }
@@ -147,9 +153,13 @@ copy_tree() {
       --exclude=data \
       --exclude=dist \
       --exclude=.run \
-      --exclude=.env \
+      --exclude='.env*' \
+      --exclude='.nimbus-secret' \
+      --exclude='*.db*' \
+      --exclude='*.sqlite*' \
       --exclude=.npm-cache \
       -cf - . | tar -C "$INSTALL_DIR" -xf -
+    install -m 0644 "$SOURCE_DIR/.env.example" "$INSTALL_DIR/.env.example"
   fi
   if [[ ! -f "$ENV_FILE" ]]; then
     cp "$INSTALL_DIR/.env.example" "$ENV_FILE"

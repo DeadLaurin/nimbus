@@ -22,8 +22,6 @@ use serde_json::json;
 use crate::{media, security, server};
 
 const SETTINGS: &[(&str, &str)] = &[
-    ("site_name", "Nimbus"),
-    ("site_url", "https://share.example.com"),
     ("max_users", "100"),
     ("default_quota_bytes", "0"),
     ("default_max_upload_bytes", "10737418240"),
@@ -646,7 +644,7 @@ pub fn import_zipline(export: &Path, data_dir: &Path, dry_run: bool) -> Result<(
     println!(
         "{}",
         serde_json::to_string_pretty(&json!({
-            "users": report.users,
+            "users": report.users.len(),
             "folders": report.folders,
             "files": report.files,
             "filesSkippedMissing": report.files_skipped_missing,

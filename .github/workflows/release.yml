@@ -97,7 +97,9 @@ jobs:
           staging="nimbus-${TAG}-linux-${ARCH}"
           mkdir -p "$staging"
           cp "backend/target/${TARGET}/release/nimbus" "$staging/nimbus"
-          cp deploy/nimbus.service install.sh README.md CHANGELOG.md SECURITY.md .env.example "$staging/"
+          mkdir -p "$staging/deploy"
+          cp deploy/nimbus.service "$staging/deploy/"
+          cp install.sh README.md CHANGELOG.md SECURITY.md .env.example "$staging/"
           tar -czf "${staging}.tar.gz" "$staging"
       - uses: actions/upload-artifact@v4
         with:
@@ -122,8 +124,9 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npx tsc --noEmit
-      - run: npm test
       - run: npm run build
+      - run: cargo build --locked --manifest-path backend/Cargo.toml
+      - run: npm test
       - uses: actions/download-artifact@v4
         with:
           pattern: nimbus-linux-*
@@ -134,11 +137,7 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           set -euo pipefail
-          tar -czf "nimbus-${TAG}.tar.gz" \
-            backend server src assets docs deploy test \
-            package.json package-lock.json index.html tsconfig.json vite.config.ts \
-            Dockerfile compose.yaml install.sh uninstall.sh \
-            README.md CHANGELOG.md SECURITY.md RUST_REWRITE_PLAN.md .env.example
+          git archive --format=tar.gz --output="nimbus-${TAG}.tar.gz" HEAD
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

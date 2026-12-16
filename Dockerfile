@@ -10,6 +10,7 @@ RUN npm ci --no-audit --no-fund
 COPY index.html tsconfig.json vite.config.ts ./
 COPY src ./src
 COPY assets ./assets
+COPY public ./public
 RUN npm run build
 
 # --- Stage 2: Rust release build -------------------------------------------

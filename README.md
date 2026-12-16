@@ -138,31 +138,9 @@ managed Caddy.
 
 ## Importing from Zipline
 
-Nimbus includes a migration utility at
-[`scripts/import-zipline.mjs`](scripts/import-zipline.mjs). It imports Zipline v4
-users, folders, files, short links, metadata, and regenerated thumbnails.
-
-1. Create a fresh Nimbus backup.
-2. Stop Nimbus so the import has exclusive database access.
-3. Copy Zipline's upload files into Nimbus `data/uploads/`.
-4. Export Zipline to JSON.
-5. Dry-run first:
-
-```bash
-node scripts/import-zipline.mjs /path/to/zipline-export.json --dry-run
-```
-
-6. Run the import:
-
-```bash
-node scripts/import-zipline.mjs /path/to/zipline-export.json
-```
-
-The script runs against the Nimbus installation containing it, reads its
-`DATA_DIR`, reuses the owner account, creates migrated users with temporary
-passwords and `must_change_password`, and reports skipped/missing files. Argon2
-password hashes from Zipline are not portable, so those users must reset their
-passwords.
+Use `nimbus import-zipline` with a Zipline v4 JSON export and an offline
+copy of the files. Back up Nimbus first. See the [migration procedure](docs/OPERATIONS.md#importing-from-zipline)
+for dry runs and private handling of temporary passwords.
 
 Nimbus 1.0 is the first stable API/data-model release. See
 [docs/VERSIONS.md](docs/VERSIONS.md) for the subversion path.
@@ -186,7 +164,7 @@ Nimbus will:
 5. Keep process state and logs under `data/`.
 
 Ports 80 and 443 must be available and DNS must point at the server. The provided
-systemd unit grants the unprivileged service `CAP_NET_BIND_SERVICE`. From
+systemd unit drops Linux capabilities. Use an external proxy for privileged ports. From
 Admin → Server you can install, start, reload, stop, inspect the binary, and read
 the Caddy log.
 
@@ -267,6 +245,7 @@ thumbnails/
 avatars/
 ```
 
+Server archives can include the instance secret. Use Full scope for Vault files.
 Snapshots use SQLite `VACUUM INTO`, then strip login sessions and challenge rows.
 Automatic backups are configurable (enabled, interval, retention), and existing
 backups can be downloaded or deleted. Restore is intentionally performed while
@@ -274,24 +253,14 @@ Nimbus is stopped; see [operations](docs/OPERATIONS.md).
 
 ## Updates
 
-Updates are available from **Admin → Server** for git checkouts.
-
-- Enable web updates in site settings.
-- **Check now** runs `git fetch` and reports how far behind the branch is.
-- **Update & restart** creates a pre-update backup, pulls with `--ff-only`,
-  installs dependencies, rebuilds the frontend, and restarts the server.
-- A dirty working tree, missing git checkout, or container deployment blocks the
-  operation.
-- Automatic mode checks every six hours when enabled.
-
-For a process supervisor, set:
-
-```bash
-NIMBUS_UPDATE_RESTART_CMD="sudo systemctl restart nimbus"
-```
-
-Without a restart command, the updater stops the old process and starts a
-detached replacement itself. See [operations](docs/OPERATIONS.md) for systemd.
+Back up the instance and verify the archive first. For systemd, install a
+verified release binary and restart the service. When building from source,
+run `npm ci`, `npm run build` and
+`cargo build --release --locked --manifest-path backend/Cargo.toml` in order.
+The Rust binary embeds the frontend. Keep the previous binary for rollback.
+For Docker, rebuild and recreate the container with the existing data volume.
+Keep legacy web updates disabled. The Rust distribution omits the Node update
+runner.
 
 ## Logs
 
@@ -383,7 +352,7 @@ Tags include `latest`, the full version (`1.4.2`), major.minor (`1.4`),
 docker build -t nimbus .
 docker run -d --name nimbus \
   -p 3000:3000 \
-  -v nimbus-data:/app/data \
+  -v nimbus-data:/data \
   ghcr.io/deadlaurin/nimbus:latest
 ```
 
@@ -449,7 +418,7 @@ v4, TypeScript, Lucide, `@simplewebauthn`, `qrcode`, and `tar`.
 - Tags and GitHub releases preserve each subversion on `main`.
 - GitHub Actions verifies type checks, tests, production build, and Docker build.
 - Tagged releases (`v*`) attach an installer/source/build archive.
-- Dependabot keeps npm, Actions, and Docker dependencies current.
+- Dependabot checks Cargo, npm, Actions and Docker dependencies.
 
 ## Security
 
@@ -459,8 +428,7 @@ Before exposing Nimbus:
 2. Serve over HTTPS and set `NIMBUS_SECURE_COOKIES=true` if TLS is terminated
    outside Nimbus.
 3. Leave `NIMBUS_PUBLIC_UPLOADS=false` unless intended.
-4. Set a strong `NIMBUS_UPDATE_RESTART_CMD` or use the systemd unit before enabling
-   web updates.
+4. Restrict direct access to the application port to the proxy and loopback.
 5. Back up `data/` and keep it outside public web roots.
 6. Review administrators, quotas, and reports periodically.
 

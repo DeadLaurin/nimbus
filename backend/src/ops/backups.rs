@@ -851,27 +851,27 @@ fn strip_snapshot(
         )?;
     }
     if let Some(user_id) = user_id {
-        let statements = [
-            "DELETE FROM users WHERE id <> ?1",
-            "DELETE FROM folders WHERE user_id <> ?1",
-            "DELETE FROM files WHERE user_id <> ?1",
-            "DELETE FROM short_links WHERE user_id <> ?1",
-            "DELETE FROM api_tokens WHERE user_id <> ?1",
-            "DELETE FROM user_preferences WHERE user_id <> ?1",
-            "DELETE FROM ip_bans",
-            "DELETE FROM passkeys WHERE user_id <> ?1",
-            "DELETE FROM recovery_codes WHERE user_id <> ?1",
-            "DELETE FROM audit_log WHERE user_id IS NULL OR user_id <> ?1",
-            "DELETE FROM reports WHERE reporter_id <> ?1",
-            "DELETE FROM invites WHERE created_by <> ?1",
-        ];
-        for statement in statements {
-            if statement.contains('?') {
-                database.execute(statement, [user_id])?;
-            } else {
-                database.execute(statement, [])?;
-            }
+        // A new server or Vault table must never silently become part of a user export.
+        let tables = database
+            .prepare(
+                "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'",
+            )?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for table in tables {
+            let quoted = table.replace('"', "\"\"");
+            let delete = format!("DELETE FROM \"{quoted}\"");
+            match table.as_str() {
+                "users" => database.execute(&format!("{delete} WHERE id IS NOT ?1"), [user_id])?,
+                "folders" | "files" | "short_links" | "user_preferences" | "api_tokens"
+                | "passkeys" => {
+                    database.execute(&format!("{delete} WHERE user_id IS NOT ?1"), [user_id])?
+                }
+                _ => database.execute(&delete, [])?,
+            };
         }
+        // Rebuild the file so deleted records cannot survive in unused SQLite pages.
+        database.execute_batch("VACUUM")?;
     }
     let integrity: String = database.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
     ensure!(
@@ -1040,12 +1040,14 @@ fn create_archive(
     let mut files = Vec::new();
     let mut hashes = BTreeMap::new();
     add_file(&snapshot, "nimbus.db", &mut files, &mut hashes)?;
-    add_file(
-        &data.join(SECRET_FILE),
-        SECRET_FILE,
-        &mut files,
-        &mut hashes,
-    )?;
+    if options.user_id.is_none() {
+        add_file(
+            &data.join(SECRET_FILE),
+            SECRET_FILE,
+            &mut files,
+            &mut hashes,
+        )?;
+    }
     let snapshot_db = Connection::open(&snapshot)?;
     collect_snapshot_files(
         data,
@@ -1087,15 +1089,15 @@ fn create_archive(
     if options.scope == Scope::Full {
         includes.push("storage/".to_owned());
     }
-    if data.join("caddy/Caddyfile").is_file() {
+    if options.user_id.is_none() && data.join("caddy/Caddyfile").is_file() {
         includes.push("caddy/Caddyfile".to_owned());
     }
-    if data.join(SECRET_FILE).is_file() {
+    if options.user_id.is_none() && data.join(SECRET_FILE).is_file() {
         includes.push(SECRET_FILE.to_owned());
     }
     let warning = if options.legacy_strip {
         if options.user_id.is_some() {
-            "User-scoped snapshot. Restore manually while Nimbus is stopped. 2FA secrets, recovery codes, and invites are omitted.".to_owned()
+            "Single-account backup for manual recovery. Vaults and the instance secret are omitted. Encrypted files require the original instance secret.".to_owned()
         } else {
             "Restore while Nimbus is stopped. Sessions, 2FA secrets, recovery codes, and invites are omitted.".to_owned()
         }
@@ -1594,6 +1596,10 @@ pub fn restore_archive(
     options: &RestoreOptions,
 ) -> Result<RestoreResult> {
     let verified = verify_archive(archive_path)?;
+    ensure!(
+        verified.manifest.kind.as_deref() != Some("user"),
+        "single-account backups require manual recovery and cannot replace a Nimbus instance"
+    );
     if options.dry_run {
         let restored_files = verified.manifest.entries.len();
         return Ok(RestoreResult {

@@ -10,3 +10,8 @@ data
 *.log
 backend/target
 test
+
+.nimbus-secret
+*.db*
+*.sqlite*
+/nimbus

@@ -29,9 +29,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectSystem=strict
-# The checkout lives under /home: readable, never writable by the service.
-ProtectHome=read-only
-InaccessiblePaths=-/home/example/.ssh -/home/example/.gnupg -/home/example/.config
+ProtectHome=true
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

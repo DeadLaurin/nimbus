@@ -13,12 +13,10 @@ updates:
           - vite
           - tailwindcss
           - lucide-react
-      backend:
-        patterns:
-          - express
-          - multer
-          - sharp
-          - tar
+  - package-ecosystem: cargo
+    directory: /backend
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     directory: /
     schedule:

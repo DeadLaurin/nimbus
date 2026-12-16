@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -187,6 +188,16 @@ test('Rust backups stream, verify, restore TOTP and encrypted files; ops routes 
   assert.equal(verifyRoute.response.status, 200);
   assert.equal(verifyRoute.body.valid, true);
 
+  const live = new DatabaseSync(path.join(restored, 'nimbus.db'));
+  const marker = crypto.randomUUID();
+  try {
+    live.prepare("INSERT INTO storage_vaults(id,name,owner_id,created_at) VALUES(?,?,?,datetime('now'))")
+      .run('private-vault', marker, ownerId);
+    live.prepare("INSERT INTO settings(key,value,updated_at) VALUES('private_setting',?,datetime('now'))").run(marker);
+    live.exec("INSERT INTO users(id,username,password_hash,created_at) VALUES('other','other','unrelated',datetime('now'))");
+  } finally {
+    live.close();
+  }
   const userBackup = await json(`/api/admin/backups/user/${ownerId}`, {
     method: 'POST',
     headers: { cookie, 'content-type': 'application/json' },
@@ -201,7 +212,27 @@ test('Rust backups stream, verify, restore TOTP and encrypted files; ops routes 
     { headers: { cookie } },
   );
   assert.equal(userDownload.status, 200);
-  await userDownload.arrayBuffer();
+  const userArchive = Buffer.from(await userDownload.arrayBuffer());
+  const members = spawnSync('tar', ['-tzf', '-'], { input: userArchive, encoding: 'utf8' });
+  assert.equal(members.status, 0, members.stderr);
+  assert.doesNotMatch(members.stdout, /nimbus-secret|storage\/|caddy\//);
+  assert.ok(!userBackup.body.backup.manifest.includes.includes('.nimbus-secret'));
+  const extracted = spawnSync('tar', ['-xOzf', '-', 'nimbus.db'], { input: userArchive, maxBuffer: 8 * 1024 * 1024 });
+  assert.equal(extracted.status, 0, extracted.stderr.toString());
+  assert.equal(extracted.stdout.includes(marker), false, 'deleted records survived in SQLite pages');
+  const snapshot = path.join(root, 'user.db');
+  await writeFile(snapshot, extracted.stdout);
+  const scoped = new DatabaseSync(snapshot, { readOnly: true });
+  try {
+    assert.deepEqual(scoped.prepare('SELECT id FROM users').all().map(row => row.id), [ownerId]);
+    for (const { name } of scoped.prepare("SELECT name FROM sqlite_schema WHERE name GLOB 'storage_*' AND type='table'").all()) {
+      assert.equal(scoped.prepare('SELECT COUNT(*) AS n FROM ' + name).get().n, 0, name);
+    }
+    assert.equal(scoped.prepare('SELECT COUNT(*) AS n FROM settings').get().n, 0);
+    assert.ok(scoped.prepare('SELECT COUNT(*) AS n FROM files').get().n > 0);
+  } finally {
+    scoped.close();
+  }
   const userDelete = await request(
     `/api/admin/backups/${encodeURIComponent(userBackup.body.backup.name)}`,
     { method: 'DELETE', headers: { cookie } },
