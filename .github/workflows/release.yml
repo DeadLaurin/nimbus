@@ -101,7 +101,7 @@ jobs:
           cp deploy/nimbus.service "$staging/deploy/"
           cp install.sh README.md CHANGELOG.md SECURITY.md LICENSE .env.example "$staging/"
           tar -czf "${staging}.tar.gz" "$staging"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: nimbus-linux-${{ matrix.arch }}
           path: nimbus-${{ needs.version.outputs.tag }}-linux-${{ matrix.arch }}.tar.gz
