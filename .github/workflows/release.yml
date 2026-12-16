@@ -127,7 +127,7 @@ jobs:
       - run: npm run build
       - run: cargo build --locked --manifest-path backend/Cargo.toml
       - run: npm test
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: nimbus-linux-*
           path: artifacts
