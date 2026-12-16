@@ -16,7 +16,7 @@
     "@fontsource-variable/geist-mono": "^5.2.8",
     "@simplewebauthn/browser": "^14.0.0",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/react": "^19.1.10",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.1.7",
     "@vitejs/plugin-react": "^6.3.0",
     "clsx": "^2.1.1",
