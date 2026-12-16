@@ -2,7 +2,7 @@
 
 # --- Stage 1: frontend ------------------------------------------------------
 # Vite output is embedded into the Rust binary in stage 2.
-FROM node:22-bookworm-slim AS web
+FROM node:26-bookworm-slim AS web
 
 WORKDIR /app
 COPY package.json package-lock.json ./
