@@ -113,24 +113,18 @@ instance is served.
 
 ## Quick start
 
-Requirements: **Node.js 22.13+**.
+Requirements: **Rust (stable)** and **Node.js 22.13+** (for building the frontend).
 
 ```bash
 npm install
-cp .env.example .env
-npm run dev
-```
-
-Open <http://localhost:5173>, complete setup, and create the owner account.
-The API runs on port 3000 and Vite proxies it.
-
-Production:
-
-```bash
 npm run build
-npm start
-# http://localhost:3000
+cargo build --release --manifest-path backend/Cargo.toml
+cp .env.example .env
+./backend/target/release/nimbus serve
+# http://127.0.0.1:3000
 ```
+
+For frontend development with HMR, run the Rust backend in one terminal and `npm run dev` (port 5173, proxied to port 3000) in another.
 
 No administrator or demo data is created automatically. The setup wizard creates
 the owner, stores the site name and canonical URL, and optionally installs
@@ -141,9 +135,6 @@ managed Caddy.
 Use `nimbus import-zipline` with a Zipline v4 JSON export and an offline
 copy of the files. Back up Nimbus first. See the [migration procedure](docs/OPERATIONS.md#importing-from-zipline)
 for dry runs and private handling of temporary passwords.
-
-Nimbus 1.0 is the first stable API/data-model release. See
-[docs/VERSIONS.md](docs/VERSIONS.md) for the subversion path.
 
 ## Choosing how to serve Nimbus
 
@@ -391,34 +382,32 @@ sudo ./uninstall.sh --mode systemd
 Add `--purge` to also remove the install directory and, for Docker, the named
 volume. `--purge` is irreversible.
 
-Docker mode requires Docker Engine + Compose v2. Systemd mode requires Node.js
-22.13+ and installs a `nimbus` system user and `nimbus.service`. The systemd
-installer preserves the `.git` directory so the in-app updater can pull from a
-git remote; release-archive installs without `.git` keep web updates disabled.
-Managed Caddy can be selected in the first-run wizard in both modes.
+Docker mode requires Docker Engine + Compose v2. Systemd mode installs the
+single Rust binary (with embedded frontend), a `nimbus` system user, and
+`nimbus.service` — no Node.js runtime is required on the host. Managed Caddy
+can be selected in the first-run wizard in both modes.
 
 ## Development
 
 ```bash
-npm run dev        # API + Vite with HMR
-npm run build      # production bundle
-npm test           # API, security, and operations tests
-npx tsc --noEmit   # frontend types
+npm run dev                                        # Vite frontend with HMR
+npm run build                                      # production frontend bundle
+npx tsc --noEmit                                   # frontend type check
+cargo test --manifest-path backend/Cargo.toml      # Rust unit tests
+cargo build --manifest-path backend/Cargo.toml     # Rust backend binary
+NIMBUS_TEST_BIN=backend/target/debug/nimbus npm test  # full E2E suite
 ```
 
-Stack: Express 5, Node's built-in `node:sqlite`, React 19, Vite 8, Tailwind CSS
-v4, TypeScript, Lucide, `@simplewebauthn`, `qrcode`, and `tar`.
+Stack: Rust (Axum, Tokio, SQLite via `rusqlite`, `webauthn-rs`, `rust-embed`),
+React 19, Vite 8, Tailwind CSS v4, TypeScript, and Lucide.
 
 ## Versioning and history
 
-- `CHANGELOG.md` documents every release, including the 0.3.1–0.4.1 feature
-  subversions.
-- [docs/VERSIONS.md](docs/VERSIONS.md) records the subversion sequence and 1.0
-  preparation.
-- Tags and GitHub releases preserve each subversion on `main`.
-- GitHub Actions verifies type checks, tests, production build, and Docker build.
-- Tagged releases (`v*`) attach an installer/source/build archive.
-- Dependabot checks Cargo, npm, Actions and Docker dependencies.
+- `CHANGELOG.md` documents releases and feature changes.
+- Tags and GitHub releases preserve release history on `main`.
+- GitHub Actions verifies type checks, Rust clippy/tests, E2E tests, security scans, and Docker builds.
+- Tagged releases (`v*`) attach release archives.
+- GitHub Dependabot security alerts and automated security updates monitor dependencies for vulnerabilities.
 
 ## Security
 
