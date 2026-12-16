@@ -14,7 +14,7 @@ COPY public ./public
 RUN npm run build
 
 # --- Stage 2: Rust release build -------------------------------------------
-FROM rust:1.90-bookworm AS builder
+FROM rust:1.100-bookworm AS builder
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends pkg-config libssl-dev clang \
