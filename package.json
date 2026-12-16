@@ -2,6 +2,7 @@
   "name": "nimbus",
   "version": "1.8.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "A self-hosted screenshot and file sharing server with a ShareX-compatible API.",
   "scripts": {

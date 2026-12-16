@@ -3,6 +3,7 @@ name = "nimbus"
 version = "1.8.0"
 edition = "2024"
 publish = false
+license = "MIT"
 
 [dependencies]
 aes-gcm = "0.10"

@@ -99,7 +99,7 @@ jobs:
           cp "backend/target/${TARGET}/release/nimbus" "$staging/nimbus"
           mkdir -p "$staging/deploy"
           cp deploy/nimbus.service "$staging/deploy/"
-          cp install.sh README.md CHANGELOG.md SECURITY.md .env.example "$staging/"
+          cp install.sh README.md CHANGELOG.md SECURITY.md LICENSE .env.example "$staging/"
           tar -czf "${staging}.tar.gz" "$staging"
       - uses: actions/upload-artifact@v4
         with:

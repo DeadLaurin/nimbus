@@ -436,4 +436,4 @@ See [SECURITY.md](SECURITY.md) and [operations](docs/OPERATIONS.md).
 
 ## License
 
-No license has been selected for this prototype.
+Nimbus is available under the [MIT License](LICENSE). Third-party dependencies retain their respective licenses.
