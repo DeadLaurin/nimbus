@@ -1191,6 +1191,46 @@ test('original filenames and preview links work, and preview pages can be disabl
   assert.equal((await setSnow(adminCookie, false, 100)).body.settings.snowfall, '0');
   assert.equal((await json('/api/bootstrap')).body.snowfall, false);
 
+  const setFireworks = (cookie, fireworks) => json('/api/admin/settings', {
+    method: 'PATCH',
+    headers: auth(cookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ fireworks }),
+  });
+  assert.equal((await setFireworks(aliceCookie, true)).response.status, 403);
+  assert.equal((await json('/api/bootstrap')).body.fireworks, false);
+  assert.equal((await setFireworks(adminCookie, true)).body.settings.fireworks, '1');
+  assert.equal((await json('/api/bootstrap')).body.fireworks, true);
+  const newYear = await api(new URL(file.previewUrl).pathname);
+  const newYearHtml = await newYear.text();
+  assert.match(newYearHtml, /<nimbus-fireworks><\/nimbus-fireworks>/);
+  const fireworksNonce = newYearHtml.match(/<script nonce="([^"]+)" src="\/fireworks\.js\?v=1"/)?.[1];
+  assert.ok(fireworksNonce);
+  assert.ok(newYear.headers.get('content-security-policy').includes(`script-src 'nonce-${fireworksNonce}'`));
+  assert.equal((await setFireworks(adminCookie, false)).body.settings.fireworks, '0');
+  assert.equal((await json('/api/bootstrap')).body.fireworks, false);
+
+  const setDune = (cookie, dune, intensity) => json('/api/admin/settings', {
+    method: 'PATCH',
+    headers: auth(cookie, { 'content-type': 'application/json' }),
+    body: JSON.stringify({ dune, dune_intensity: intensity }),
+  });
+  assert.equal((await setDune(aliceCookie, true)).response.status, 403);
+  assert.equal((await json('/api/bootstrap')).body.dune, false);
+  assert.equal((await json('/api/bootstrap')).body.duneIntensity, 100);
+  assert.equal((await setDune(adminCookie, true, 801)).response.status, 400);
+  assert.equal((await setDune(adminCookie, true, 4)).response.status, 400);
+  assert.equal((await setDune(adminCookie, true, 800)).body.settings.dune, '1');
+  assert.equal((await json('/api/bootstrap')).body.duneIntensity, 800);
+  assert.equal((await json('/api/bootstrap')).body.dune, true);
+  const desert = await api(new URL(file.previewUrl).pathname);
+  const desertHtml = await desert.text();
+  assert.match(desertHtml, /<nimbus-dune data-intensity="800"><\/nimbus-dune>/);
+  const duneNonce = desertHtml.match(/<script nonce="([^"]+)" src="\/dune\.js\?v=1"/)?.[1];
+  assert.ok(duneNonce);
+  assert.ok(desert.headers.get('content-security-policy').includes(`script-src 'nonce-${duneNonce}'`));
+  assert.equal((await setDune(adminCookie, false, 100)).body.settings.dune, '0');
+  assert.equal((await json('/api/bootstrap')).body.dune, false);
+
 
   const pdfForm = new FormData();
   pdfForm.append(

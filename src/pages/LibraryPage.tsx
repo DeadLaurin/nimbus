@@ -589,7 +589,7 @@ function WorkspaceCard({
 
       <div className="mt-3 rounded-xl border border-border/40 bg-background/25 p-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+          <span className="text-2xs font-medium text-muted-foreground">
             Last 7 days
           </span>
           <span className="text-2xs text-primary">{plural(uploadsWeek, 'upload')}</span>
@@ -614,7 +614,7 @@ function WorkspaceCard({
             </div>
           ))}
         </div>
-        <div className="mt-1.5 flex justify-between text-[9px] uppercase tracking-wider text-muted-foreground/70">
+        <div className="mt-1.5 flex justify-between text-[9px] text-muted-foreground/70">
           {(stats?.series || []).map((point) => (
             <span key={point.day}>{point.label.slice(0, 1)}</span>
           ))}
@@ -696,7 +696,7 @@ function MiniStat({
     <div className="px-2 text-center">
       <Icon className="mx-auto size-3.5 text-muted-foreground" aria-hidden="true" />
       <p className="mt-1 text-sm font-semibold">{value}</p>
-      <p className="text-[9px] uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p className="text-[9px] text-muted-foreground">{label}</p>
     </div>
   );
 }

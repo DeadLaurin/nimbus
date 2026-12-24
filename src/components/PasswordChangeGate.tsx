@@ -62,7 +62,7 @@ export function PasswordChangeGate({
           </span>
           <div>
             <p className="text-sm font-semibold tracking-tight">{siteName}</p>
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+            <p className="text-[10px] font-bold text-muted-foreground">
               Password change required
             </p>
           </div>

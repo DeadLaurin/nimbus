@@ -891,7 +891,7 @@ export function SettingsPage({
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <div className="rounded-lg border border-border/40 bg-input/20 p-2.5">
-                  <p className="text-2xs font-bold uppercase tracking-wider text-muted-foreground">Full</p>
+                  <p className="text-2xs font-bold text-muted-foreground">Full</p>
                   <div className="mt-2 space-y-1">
                     {[78, 62, 44].map((width) => (
                       <div key={width} className="h-1.5 rounded-full bg-secondary" style={{ width: `${width}%` }} />
@@ -899,7 +899,7 @@ export function SettingsPage({
                   </div>
                 </div>
                 <div className="rounded-lg border border-primary/20 bg-primary/[0.05] p-2.5">
-                  <p className="text-2xs font-bold uppercase tracking-wider text-primary">Declutter</p>
+                  <p className="text-2xs font-bold text-primary">Declutter</p>
                   <div className="mt-2 space-y-1">
                     {[92, 54, 30].map((width) => (
                       <div key={width} className="h-1.5 rounded-full bg-primary/25" style={{ width: `${width}%` }} />
@@ -1348,7 +1348,7 @@ export function SettingsPage({
                 id="setup-totp"
                 value={setupCode}
                 onChange={(event) => setSetupCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-                className="text-center font-mono text-lg tracking-[0.3em]"
+                className="text-center font-mono text-lg "
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={6}
@@ -1424,7 +1424,7 @@ export function SettingsPage({
               id="disable-code"
               value={disableCode}
               onChange={(event) => setDisableCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-              className="text-center font-mono tracking-[0.3em]"
+              className="text-center font-mono "
               inputMode="numeric"
               maxLength={6}
               required
@@ -1474,7 +1474,7 @@ function UsageStat({ icon: Icon, label, value }: { icon: typeof HardDrive; label
   return (
     <div className="rounded-xl border border-border/40 bg-input/20 p-3">
       <Icon className="size-3.5 text-primary" aria-hidden="true" />
-      <p className="mt-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
+      <p className="mt-2 text-[10px] font-semibold text-muted-foreground">{label}</p>
       <p className="mt-0.5 text-sm font-semibold tabular-nums">{value}</p>
     </div>
   );

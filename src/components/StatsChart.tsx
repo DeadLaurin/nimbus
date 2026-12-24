@@ -79,7 +79,7 @@ function Panel({
     <div className="rounded-xl border border-border/40 bg-input/15 p-3.5">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="text-2xs font-bold uppercase tracking-[0.14em] text-muted-foreground">{title}</p>
+          <p className="text-2xs font-bold text-muted-foreground">{title}</p>
           <p className="mt-1 text-lg font-semibold tracking-tight tabular-nums">{total}</p>
         </div>
         <span className={cn('size-2 rounded-full')} style={{ background: color }} />

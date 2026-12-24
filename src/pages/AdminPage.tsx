@@ -31,7 +31,9 @@ import {
   ShieldAlert,
   ShieldOff,
   Snowflake,
+  Sparkles,
   Terminal,
+  Wind,
   Trash2,
   UserRound,
   Users,
@@ -126,7 +128,7 @@ export function AdminPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">v{bootstrap?.version || '1.8.0'}</Badge>
+          <Badge variant="outline">v{bootstrap?.version || '2.0.0'}</Badge>
           <Badge variant="success">
             <ShieldCheck className="size-3" aria-hidden="true" />
             Owner
@@ -528,7 +530,7 @@ function StatCard({
         {onClick ? <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" /> : null}
       </div>
       <p className="mt-3 text-lg font-bold tracking-tight sm:text-2xl">{value}</p>
-      <p className="text-2xs uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p className="text-2xs text-muted-foreground">{label}</p>
       <p className="mt-1 text-2xs text-muted-foreground/80">{note}</p>
     </>
   );
@@ -695,7 +697,7 @@ function StatisticsTab({ onViewUserFiles, onOpenFile }: { onViewUserFiles: (owne
 function ServerStatCard({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
     <div className="glass-card rounded-2xl p-4">
-      <p className="text-2xs font-bold uppercase tracking-[0.14em] text-muted-foreground">{label}</p>
+      <p className="text-2xs font-bold text-muted-foreground">{label}</p>
       <p className="mt-1.5 text-xl font-semibold tracking-tight tabular-nums">{value}</p>
       <p className="mt-0.5 text-[10px] text-muted-foreground">{detail}</p>
     </div>
@@ -2525,7 +2527,7 @@ function ServerTab({
           </div>
           <div className="rounded-xl border border-border/40 bg-input/20 p-3">
             <div className="flex items-center justify-between">
-              <p className="text-2xs font-bold uppercase tracking-wider text-muted-foreground">Last job</p>
+              <p className="text-2xs font-bold text-muted-foreground">Last job</p>
               {runningJob ? <Spinner className="size-3" /> : null}
             </div>
             {update?.job ? (
@@ -2717,7 +2719,7 @@ function LogsTab() {
             {filtered.map((entry) => (
               <div key={entry.id} className="flex gap-2 border-b border-border/20 px-3 py-1.5 hover:bg-secondary/20">
                 <span className="hidden shrink-0 text-muted-foreground/60 sm:block">{entry.at.slice(11, 19)}</span>
-                <span className={cn('w-10 shrink-0 font-bold uppercase', levelClass(entry.level))}>{entry.level}</span>
+                <span className={cn('w-10 shrink-0 font-bold', levelClass(entry.level))}>{entry.level}</span>
                 <span className="w-16 shrink-0 truncate text-primary/80">[{entry.scope}]</span>
                 <div className="min-w-0 flex-1">
                   <span className="break-words text-foreground/85">{entry.message}</span>
@@ -2787,6 +2789,9 @@ function SiteSettingsTab({
     lockdown: false,
     snowfall: false,
     snowfallIntensity: 100,
+    dune: false,
+    duneIntensity: 100,
+    fireworks: false,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -2826,6 +2831,9 @@ function SiteSettingsTab({
           lockdown: s.lockdown === '1',
           snowfall: s.snowfall === '1',
           snowfallIntensity: Number(s.snowfall_intensity ?? 100),
+          dune: s.dune === '1',
+          duneIntensity: Number(s.dune_intensity ?? 100),
+          fireworks: s.fireworks === '1',
         });
       })
       .catch((caught) => setError(message(caught)));
@@ -2869,6 +2877,9 @@ function SiteSettingsTab({
         lockdown: form.lockdown,
         snowfall: form.snowfall,
         snowfall_intensity: form.snowfallIntensity,
+        dune: form.dune,
+        dune_intensity: form.duneIntensity,
+        fireworks: form.fireworks,
       });
       await onSettingsChanged();
       onDataChanged();
@@ -2944,6 +2955,42 @@ function SiteSettingsTab({
               className="mt-2 w-full cursor-pointer accent-primary" value={form.snowfallIntensity}
               aria-valuetext={form.snowfallIntensity + '%'} onChange={(event) => set('snowfallIntensity', event.target.valueAsNumber)} />
             <div className="flex justify-between text-2xs text-muted-foreground"><span>Subtle</span><span>Blizzard</span></div>
+          </div>
+        )}
+      </section>
+
+      <section className="glass-card rounded-2xl p-4">
+        <label className="flex items-center gap-3">
+          <Sparkles className="size-4 shrink-0 text-primary" aria-hidden="true" />
+          <span className="flex-1">
+            <span className="flex items-center gap-2 text-sm font-semibold">Fireworks <Badge variant="outline">Experimental</Badge></span>
+            <span className="mt-1 block text-2xs text-muted-foreground">Set off fireworks over every page for everyone. Visitors who prefer reduced motion see a still scene.</span>
+          </span>
+          <Switch checked={form.fireworks} onCheckedChange={(value) => set('fireworks', value)} label="Site-wide fireworks" />
+        </label>
+      </section>
+
+      <section className="glass-card rounded-2xl p-4">
+        <label className="flex items-center gap-3">
+          <Wind className="size-4 shrink-0 text-primary" aria-hidden="true" />
+          <span className="flex-1">
+            <span className="flex items-center gap-2 text-sm font-semibold">Dune <Badge variant="outline">Experimental</Badge></span>
+            <span className="mt-1 block text-2xs text-muted-foreground">Bring Arrakis to every page: twin moons, blowing sand, shifting dunes, and Shai-Hulud rising from the desert. Visitors who prefer reduced motion see a still desert scene.</span>
+          </span>
+          <Switch checked={form.dune} onCheckedChange={(value) => set('dune', value)} label="Site-wide Dune theme" />
+        </label>
+        {form.dune && (
+          <div className="mt-4 border-t border-border/40 pt-3">
+            <div className="flex items-center gap-2 text-xs">
+              <label htmlFor="dune-intensity" className="font-medium">Sandstorm intensity</label>
+              <output htmlFor="dune-intensity" className="tabular-nums text-primary">{form.duneIntensity}%</output>
+              <button type="button" className="ml-auto text-muted-foreground hover:text-foreground disabled:opacity-50"
+                disabled={form.duneIntensity === 100} onClick={() => set('duneIntensity', 100)}>Reset to 100%</button>
+            </div>
+            <input id="dune-intensity" type="range" min={5} max={800} step={5}
+              className="mt-2 w-full cursor-pointer accent-primary" value={form.duneIntensity}
+              aria-valuetext={form.duneIntensity + '%'} onChange={(event) => set('duneIntensity', event.target.valueAsNumber)} />
+            <div className="flex justify-between text-2xs text-muted-foreground"><span>Calm</span><span>Haboob</span></div>
           </div>
         )}
       </section>

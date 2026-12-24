@@ -3,6 +3,44 @@
 All notable changes to Nimbus are documented here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-12-24
+
+### Added
+
+- **Experimental site effects**, enabled from Admin → Site settings for every page
+  and public share page:
+  - **Snowfall** with adjustable intensity, preview-frame accumulation, and a
+    snowman clearing the bottom of the page.
+  - **Dune** with adjustable sandstorm intensity, twin moons, shifting dunes, a
+    Fremen silhouette, and Shai-Hulud crossing the desert.
+  - **Fireworks** with launching rockets and multiple burst styles for New
+    Year's and other celebrations.
+  - Every effect respects `prefers-reduced-motion` with a still scene, and the
+    bundled scripts are authorised with per-response CSP nonces.
+- **Nimbus 2.0 visual system**: evergreen-black surfaces, cranberry red accent,
+  warm cream text, brass and evergreen support tones, matte panels, and a
+  quieter icon language.
+- **Desktop navigation rail** with contextual upload action and condensed
+  account menu; mobile keeps a compact top bar and bottom tab bar.
+- **Redesigned sign-in**: a single centered sign-in window on a dark field,
+  replacing the marketing split layout.
+- **Redesigned setup and upload home**: one form sheet for first-run setup,
+  matte upload tray, and a compact quick-access ledger.
+- `DESIGN.md` documenting colour tokens, typography, spacing, components, and
+  usage guardrails.
+
+### Changed
+
+- Public preview pages, folder pages, access-denied pages, favicons, and browser
+  theme colours now share the Nimbus 2.0 design tokens and palette.
+- Buttons are solid cranberry red with dark ink text, and focus rings, badges,
+  inputs, and borders use the same neutral ramp.
+- Headlines and short labels use sentence case and lighter weights; tracked
+  uppercase micro-labels were removed.
+- `README.md` rewritten with current screenshots, architecture overview,
+  deployment paths, and documentation links.
+- Version bumped to `2.0.0`.
+
 ## [1.8.0] - 2026-11-25
 
 ### Added

@@ -562,7 +562,7 @@ async fn policy(
                 .replace('"', "&quot;")
                 .replace('\'', "&#39;");
             let page = format!(
-                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Access denied · {site}</title>\n<style>body{{margin:0;min-height:100dvh;background:#101014;color:#f2f2f4;font-family:ui-sans-serif,system-ui;display:grid;place-items:center;padding:24px}}main{{max-width:420px;text-align:center}}b{{color:#e9a24b}}p{{color:#9da2ad;line-height:1.6;font-size:14px}}</style>\n</head><body><main><h1>Access denied</h1><p>Your IP address has been banned from this instance.</p><p><b>{site}</b></p></main></body></html>"
+                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Access denied · {site}</title>\n<style>body{{margin:0;min-height:100dvh;background:#070C09;color:#F2EDE3;font-family:ui-sans-serif,system-ui;display:grid;place-items:center;padding:24px}}main{{max-width:420px;text-align:center}}b{{color:#D45A54}}p{{color:#9AA69A;line-height:1.6;font-size:14px}}</style>\n</head><body><main><h1>Access denied</h1><p>Your IP address has been banned from this instance.</p><p><b>{site}</b></p></main></body></html>"
             );
             Ok((
                 StatusCode::FORBIDDEN,

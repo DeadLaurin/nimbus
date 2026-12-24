@@ -5,46 +5,46 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: oklch(0.09 0.01 260);
-  --foreground: oklch(0.95 0 0);
+  --background: #070C09;
+  --foreground: #F2EDE3;
 
-  --card: oklch(0.12 0.01 260);
-  --card-foreground: oklch(0.95 0 0);
-  --popover: oklch(0.12 0.01 260);
-  --popover-foreground: oklch(0.95 0 0);
+  --card: #101712;
+  --card-foreground: #F2EDE3;
+  --popover: #141D17;
+  --popover-foreground: #F2EDE3;
 
-  --primary: oklch(0.75 0.15 55);
-  --primary-foreground: oklch(0.12 0.01 260);
+  --primary: #D45A54;
+  --primary-foreground: #1A0808;
 
-  --secondary: oklch(0.18 0.01 260);
-  --secondary-foreground: oklch(0.9 0 0);
+  --secondary: #172119;
+  --secondary-foreground: #E4E1D4;
 
-  --muted: oklch(0.2 0.01 260);
-  --muted-foreground: oklch(0.6 0.02 260);
+  --muted: #1F2B23;
+  --muted-foreground: #9AA69A;
 
-  --accent: oklch(0.75 0.15 55);
-  --accent-foreground: oklch(0.12 0.01 260);
+  --accent: #D45A54;
+  --accent-foreground: #1A0808;
 
-  --destructive: oklch(0.55 0.2 25);
-  --destructive-foreground: oklch(0.95 0 0);
+  --destructive: #D9655F;
+  --destructive-foreground: #1A0808;
 
-  --success: oklch(0.7 0.15 145);
-  --success-foreground: oklch(0.12 0.01 260);
+  --success: #7FB892;
+  --success-foreground: #08150F;
 
-  --warning: oklch(0.78 0.14 75);
-  --warning-foreground: oklch(0.12 0.01 260);
+  --warning: #D8B56A;
+  --warning-foreground: #171207;
 
-  --imdb: oklch(0.86 0.17 95);
+  --imdb: #DCC184;
 
-  --border: oklch(0.25 0.01 260);
-  --input: oklch(0.18 0.01 260);
-  --ring: oklch(0.75 0.15 55);
+  --border: #29362D;
+  --input: #0A110C;
+  --ring: #E07A72;
 
-  --chart-1: oklch(0.75 0.15 55);
-  --chart-2: oklch(0.7 0.15 145);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
+  --chart-1: #D45A54;
+  --chart-2: #7FB892;
+  --chart-3: #D8B56A;
+  --chart-4: #6FA8A0;
+  --chart-5: #D6947F;
 
   --radius: 0.75rem;
 }
@@ -105,6 +105,8 @@
 
   body {
     @apply bg-background text-foreground antialiased;
+    background-image: linear-gradient(180deg, #0A120D 0, #070C09 420px);
+    background-color: var(--background);
     font-feature-settings: "ss01" on, "cv01" on;
     text-rendering: optimizeLegibility;
   }
@@ -117,7 +119,7 @@
   }
 
   ::selection {
-    background: color-mix(in oklch, var(--primary) 26%, transparent);
+    background: color-mix(in oklch, var(--primary) 22%, transparent);
     color: var(--foreground);
   }
 
@@ -147,21 +149,21 @@
 
 @layer components {
   .glass {
-    @apply border border-border/50 bg-card/70;
-    backdrop-filter: blur(18px) saturate(1.08);
+    border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--background) 92%, transparent);
   }
 
   .glass-card {
-    @apply border border-border/40 bg-card/60 shadow-xl shadow-black/20;
-    backdrop-filter: blur(14px);
+    border: 1px solid var(--border);
+    background: var(--card);
   }
 
   .glass-input {
-    @apply border border-border/30 bg-input/50;
+    @apply border border-border bg-input;
   }
 
   .eyebrow {
-    @apply text-2xs font-bold uppercase tracking-[0.16em] text-muted-foreground;
+    @apply text-2xs font-semibold tracking-normal text-muted-foreground;
   }
 
   .focus-ring {
@@ -269,7 +271,7 @@
 }
 
 .checkerboard {
-  background-color: #0c0c0f;
+  background-color: #08060B;
   background-image:
     linear-gradient(45deg, rgba(255, 255, 255, 0.025) 25%, transparent 25%),
     linear-gradient(-45deg, rgba(255, 255, 255, 0.025) 25%, transparent 25%),

@@ -46,6 +46,9 @@ export interface Bootstrap {
   lockdown: boolean;
   snowfall: boolean;
   snowfallIntensity: number;
+  dune: boolean;
+  duneIntensity: number;
+  fireworks: boolean;
   invitesEnabled: boolean;
   previewPages: boolean;
   maxUploadBytes: number;

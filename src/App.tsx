@@ -154,6 +154,33 @@ function NimbusApp() {
     return () => snow.remove();
   }, [bootstrap?.snowfall, bootstrap?.snowfallIntensity]);
 
+  useEffect(() => {
+    if (!bootstrap?.dune) return;
+    if (!customElements.get('nimbus-dune') && !document.querySelector('script[src="/dune.js?v=1"]')) {
+      const script = document.createElement('script');
+      script.src = '/dune.js?v=1';
+      script.onerror = () => script.remove();
+      document.head.append(script);
+    }
+    const dune = document.createElement('nimbus-dune');
+    dune.dataset.intensity = String(bootstrap.duneIntensity ?? 100);
+    document.body.append(dune);
+    return () => dune.remove();
+  }, [bootstrap?.dune, bootstrap?.duneIntensity]);
+
+  useEffect(() => {
+    if (!bootstrap?.fireworks) return;
+    if (!customElements.get('nimbus-fireworks') && !document.querySelector('script[src="/fireworks.js?v=1"]')) {
+      const script = document.createElement('script');
+      script.src = '/fireworks.js?v=1';
+      script.onerror = () => script.remove();
+      document.head.append(script);
+    }
+    const fireworks = document.createElement('nimbus-fireworks');
+    document.body.append(fireworks);
+    return () => fireworks.remove();
+  }, [bootstrap?.fireworks]);
+
   const refreshBootstrap = useCallback(async () => {
     try {
       const next = await api.get<Bootstrap>('/api/bootstrap');
@@ -730,7 +757,7 @@ function NimbusApp() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col pb-16 md:pb-0">
+    <div className="flex min-h-dvh flex-col pb-16 md:pb-0 md:pl-[72px]">
       <Header
         user={user}
         route={route}
@@ -896,7 +923,7 @@ function NimbusApp() {
         ) : null}
       </div>
 
-      <Footer version={bootstrap?.version || '1.4.2'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
+      <Footer version={bootstrap?.version || '2.0.0'} declutter={declutter} siteName={bootstrap?.name || 'Nimbus'} />
 
       <UploadDialog
         open={uploadOpen}

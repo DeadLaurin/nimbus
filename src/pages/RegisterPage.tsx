@@ -94,7 +94,7 @@ export function RegisterPage({
           </span>
           <div>
             <p className="text-lg font-semibold tracking-tight">{invite?.siteName || bootstrap?.name || 'Nimbus'}</p>
-            <p className="text-2xs font-bold uppercase tracking-[0.16em] text-muted-foreground">Invite registration</p>
+            <p className="text-2xs font-bold text-muted-foreground">Invite registration</p>
           </div>
         </div>
 

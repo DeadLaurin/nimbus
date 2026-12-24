@@ -542,7 +542,11 @@ folder drop limits (`folder_public_uploads`, `folder_public_upload_max_bytes`,
 `folder_public_upload_max_files`, `folder_public_upload_max_days`), invites,
 preview pages, lockdown mode, `chunk_size_bytes` (1–64 MiB),
 `blocked_file_types` (extensions and MIME patterns), backups, and update toggles.
-Secrets are not returned.
+Experimental seasonal effects are controlled with `snowfall` +
+`snowfall_intensity` (5–800%), `dune` + `dune_intensity` (5–800%), and
+`fireworks` (boolean). They are off by default, apply to the dashboard and
+public preview/folder pages, and honour `prefers-reduced-motion` with a still
+scene. Secrets are not returned.
 
 Per-user upload preferences include `default_link_mode` (`raw|preview`),
 `copy_after_upload`, `compress_images` (`off|balanced|small`), `filename_mode`
