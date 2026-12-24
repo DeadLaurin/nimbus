@@ -15,6 +15,22 @@ Managed Caddy downloads a checksum-verified Caddy binary into
 It needs ports 80 and 443 plus DNS that points at the host. The packaged systemd unit drops Linux capabilities. Use a separate reverse
 proxy to bind privileged ports.
 
+## Seasonal site effects
+
+Admins can switch experimental full-screen effects on for every page from
+**Admin → Site settings**:
+
+- **Snowfall** — falling snow, snow accumulating on the preview frame and a
+  snowman clearing the bottom of the page. Adjustable intensity (5–800%).
+- **Dune** — twin moons, drifting sand, shifting dunes, a lone Fremen and
+  Shai-Hulud crossing the desert. Adjustable sandstorm intensity (5–800%).
+- **Fireworks** — launching rockets and festive bursts for New Year's and other
+  celebrations.
+
+Each effect is bundled with Nimbus, injected only with a per-response CSP nonce,
+and can be enabled independently. Visitors with `prefers-reduced-motion` see a
+still scene instead of animation.
+
 ## Accounts and limits
 
 The admin console supports:

@@ -1662,6 +1662,9 @@ fn settings_defaults(app: &AppState) -> Vec<(&'static str, String)> {
         ("preview_pages", "1".into()),
         ("snowfall", "0".into()),
         ("snowfall_intensity", "100".into()),
+        ("dune", "0".into()),
+        ("dune_intensity", "100".into()),
+        ("fireworks", "0".into()),
         ("chunk_size_bytes", app.chunk_size.to_string()),
         ("blocked_file_types", String::new()),
         ("folder_public_uploads", "1".into()),
@@ -1835,6 +1838,8 @@ async fn update_settings(
             "invites_enabled",
             "preview_pages",
             "snowfall",
+            "dune",
+            "fireworks",
         ] {
             assign_bool(&mut changes, key);
         }
@@ -1846,6 +1851,17 @@ async fn update_settings(
             };
             changes.insert(
                 "snowfall_intensity".into(),
+                Value::String(intensity.to_string()),
+            );
+        }
+        if let Some(value) = object.get("dune_intensity") {
+            let Some(intensity) = value.as_u64().filter(|n| (5..=800).contains(n)) else {
+                return Err(fail(
+                    "Dune intensity must be between 5 and 800 percent".into(),
+                ));
+            };
+            changes.insert(
+                "dune_intensity".into(),
                 Value::String(intensity.to_string()),
             );
         }

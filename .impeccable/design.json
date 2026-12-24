@@ -1,0 +1,250 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-24T12:30:00Z",
+  "title": "Design System: Nimbus",
+  "extensions": {
+    "colorMeta": {
+      "evergreen-black": {
+        "role": "neutral",
+        "displayName": "Evergreen Black",
+        "canonical": "#070C09",
+        "tonalRamp": [
+          "#070C09",
+          "#0A110C",
+          "#101712",
+          "#172119",
+          "#1F2B23",
+          "#29362D",
+          "#9AA69A",
+          "#F2EDE3"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Shelf Surface",
+        "canonical": "#101712",
+        "tonalRamp": [
+          "#0A110C",
+          "#101712",
+          "#141D17",
+          "#172119",
+          "#1F2B23",
+          "#29362D",
+          "#9AA69A",
+          "#F2EDE3"
+        ]
+      },
+      "cranberry": {
+        "role": "primary",
+        "displayName": "Cranberry Signal",
+        "canonical": "#D45A54",
+        "tonalRamp": [
+          "#3A1210",
+          "#5E1D1A",
+          "#8A2C28",
+          "#B33C36",
+          "#D45A54",
+          "#E06A63",
+          "#EE9A93",
+          "#F9D9D5"
+        ]
+      },
+      "cream": {
+        "role": "neutral",
+        "displayName": "Warm Cream",
+        "canonical": "#F2EDE3",
+        "tonalRamp": [
+          "#17140F",
+          "#393228",
+          "#60574A",
+          "#8E8372",
+          "#C7BBA6",
+          "#F2EDE3",
+          "#FAF7F0",
+          "#FFFFFF"
+        ]
+      },
+      "sage": {
+        "role": "neutral",
+        "displayName": "Sage",
+        "canonical": "#9AA69A",
+        "tonalRamp": [
+          "#131916",
+          "#25322A",
+          "#3D5044",
+          "#5E7466",
+          "#7E9385",
+          "#9AA69A",
+          "#CDD6CE",
+          "#EEF2EE"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Sign-in and setup headline only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page and workspace titles."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Card and dialog headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Interface copy and descriptions."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels and compact metadata."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Capture indices, file metadata, code and keys."
+      }
+    },
+    "shadows": [
+      {
+        "name": "overlay",
+        "value": "0 24px 60px rgba(0, 0, 0, 0.45)",
+        "purpose": "Dropdown menus, dialogs and sign-in window."
+      },
+      {
+        "name": "none",
+        "value": "none",
+        "purpose": "Cards and rail separate with hairlines and surface steps."
+      }
+    ],
+    "motion": [
+      {
+        "name": "control",
+        "value": "150ms ease",
+        "purpose": "Color and surface hover feedback."
+      },
+      {
+        "name": "menu",
+        "value": "180ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Menu fade and small rise."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "xs",
+        "value": "384px"
+      },
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Main action in dialogs, forms and the upload tray.",
+      "html": "<button class=\"ds-btn-primary\">Sign in</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border:0;border-radius:10px;background:#D45A54;color:#1A0808;font:500 14px/1 'Geist Variable',ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 150ms ease}.ds-btn-primary:hover{background:#E06A63}.ds-btn-primary:active{background:#C74F49}.ds-btn-primary:focus-visible{outline:2px solid #E07A72;outline-offset:2px}"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Secondary action beside a primary or in compact toolbars.",
+      "html": "<button class=\"ds-btn-outline\">ShareX setup</button>",
+      "css": ".ds-btn-outline{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border:1px solid #29362D;border-radius:10px;background:transparent;color:#F2EDE3;font:500 14px/1 'Geist Variable',ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 150ms ease,border-color 150ms ease}.ds-btn-outline:hover{background:#172119;border-color:#3B4B3F}.ds-btn-outline:focus-visible{outline:2px solid #E07A72;outline-offset:2px}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Single-line form field for credentials and settings.",
+      "html": "<label class=\"ds-field\"><span>Username</span><input class=\"ds-input\" placeholder=\"owner\"></label>",
+      "css": ".ds-field{display:flex;flex-direction:column;gap:6px;font:500 12px/1.4 'Geist Variable',ui-sans-serif,system-ui,sans-serif;color:#F2EDE3}.ds-input{height:40px;padding:0 12px;border:1px solid #29362D;border-radius:10px;background:#0A110C;color:#F2EDE3;font:400 14px/1.4 'Geist Variable',ui-sans-serif,system-ui,sans-serif;outline:none}.ds-input::placeholder{color:#9AA69A}.ds-input:focus{border-color:#E07A72;box-shadow:0 0 0 2px rgba(224,122,114,0.25)}"
+    },
+    {
+      "name": "Surface Card",
+      "kind": "card",
+      "refersTo": "surface-card",
+      "description": "Matte panel for grouped settings or content.",
+      "html": "<section class=\"ds-card\"><h2>Recent uploads</h2><p>Base matte surface with a hairline.</p></section>",
+      "css": ".ds-card{padding:16px;border:1px solid #29362D;border-radius:16px;background:#101712;color:#F2EDE3;font:400 14px/1.65 'Geist Variable',ui-sans-serif,system-ui,sans-serif}.ds-card h2{margin:0 0 6px;font:500 16px/1.3 'Geist Variable',ui-sans-serif,system-ui,sans-serif;letter-spacing:-0.02em}.ds-card p{margin:0;color:#9AA69A;font-size:12px}"
+    },
+    {
+      "name": "Navigation Rail",
+      "kind": "nav",
+      "refersTo": "navigation-rail",
+      "description": "Fixed desktop navigation rail with icon tiles and a single upload action.",
+      "html": "<aside class=\"ds-rail\"><button class=\"ds-rail-logo\" aria-label=\"Nimbus home\"></button><nav><button class=\"ds-rail-item is-active\" aria-label=\"Upload\"></button><button class=\"ds-rail-item\" aria-label=\"Library\"></button></nav></aside>",
+      "css": ".ds-rail{display:flex;flex-direction:column;align-items:center;gap:24px;width:72px;height:100%;padding:20px 0;border-right:1px solid #29362D;background:#101712}.ds-rail-logo{width:40px;height:40px;border:0;border-radius:12px;background:#D45A54}.ds-rail nav{display:flex;flex-direction:column;gap:6px}.ds-rail-item{width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:#9AA69A;cursor:pointer}.ds-rail-item:hover{background:#172119;color:#F2EDE3}.ds-rail-item.is-active{background:rgba(212,90,84,0.15);color:#D45A54}"
+    },
+    {
+      "name": "Status Badge",
+      "kind": "chip",
+      "description": "Quiet status marker; semantic tone only.",
+      "html": "<span class=\"ds-badge\">Healthy</span>",
+      "css": ".ds-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid rgba(127,184,146,0.25);border-radius:999px;background:rgba(127,184,146,0.12);color:#7FB892;font:500 11px/1.5 'Geist Variable',ui-sans-serif,system-ui,sans-serif}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Night Archive",
+    "overview": "Nimbus is the place people keep the captures they would rather not hand to a third party. The visual system borrows from a night archive: a quiet evergreen black room, matte shelves, warm paper on the desk, and one small cranberry signal marking the slot that matters.\n\nThe interface stays deliberately low-volume. The page is mostly dark field and unhurried type; the single red action, a hairline, or a brief red rule carries the energy. Seasonal effects are opt-in theatre layered above the same calm shell, never a different product.",
+    "keyCharacteristics": [
+      "One neutral evergreen-black ramp for all surfaces and hairlines",
+      "One signature accent: cranberry red, used for the primary action and selected state",
+      "Warm cream text and sage secondary text, never cold gray",
+      "Matte panels and hairlines; no glass blur, colored glows, or hue gradients",
+      "Editorial scale contrast: large light display type against compact 12\u201314px tool copy"
+    ],
+    "rules": [
+      {
+        "name": "The One Signal Rule",
+        "body": "Cranberry marks the primary action or the active slot. Everything else on a screen stays in the evergreen/cream/sage ramp. Never give individual feature icons their own hue family.",
+        "section": "colors"
+      },
+      {
+        "name": "The No Wash Rule",
+        "body": "Depth comes from surface steps and hairlines. Backgrounds are flat or a small same-hue vertical tone shift; no radial color washes, gradient buttons, or colored shadows.",
+        "section": "colors"
+      },
+      {
+        "name": "The Quiet Caps Rule",
+        "body": "Sentence case everywhere in product copy. No tracked uppercase eyebrows, no italic emphasis, and no negative tracking on small text.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do keep the background evergreen-black (#070C09) with surface steps #101712, #141D17, #172119, and hairline #29362D.",
+      "Do use cranberry (#D45A54) for the primary action and active state only.",
+      "Do use cream (#F2EDE3) for primary text and sage (#9AA69A) for secondary text.",
+      "Do keep cards matte with hairlines, 16px radius, and no blur.",
+      "Do use 40px controls, 10px control radii, and 4px-grid spacing.",
+      "Do honor prefers-reduced-motion for all experimental effects and provide a still scene.",
+      "Do give every bundled effect a CSP nonce; never authorize uploaded scripts."
+    ],
+    "donts": [
+      "Don't add gradient buttons, gradient text, radial color washes, glows, or colored shadows.",
+      "Don't introduce a second accent hue for icons or feature tiles.",
+      "Don't use tracked uppercase labels, emoji icons, or italics for emphasis.",
+      "Don't put pale gray text on colored surfaces; use ink or a tinted shade with 4.5:1 contrast.",
+      "Don't nest cards or give every section the same card chrome.",
+      "Don't add looping decorative motion or hover scaling on cards."
+    ]
+  }
+}

@@ -67,7 +67,7 @@ function Preview({
       <div className="relative grid size-12 place-items-center rounded-2xl border border-border/50 bg-card/80 text-muted-foreground shadow-sm">
         <KindIcon kind={file.kind} className={cn('size-5', iconClassName)} />
       </div>
-      <span className="relative mt-2 text-2xs font-bold uppercase tracking-[0.16em] text-muted-foreground">
+      <span className="relative mt-2 text-2xs font-bold text-muted-foreground">
         {extensionLabel(file)}
       </span>
     </div>
@@ -109,19 +109,19 @@ export function FileCard({
         </button>
 
         <div className="pointer-events-none absolute left-2 top-2 z-10 flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/45 px-2 py-0.5 text-2xs font-bold uppercase tracking-wider text-white/85 backdrop-blur-md">
+          <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/45 px-2 py-0.5 text-2xs font-bold text-white/85 backdrop-blur-md">
             <KindIcon kind={file.kind} className="size-3" />
             {kindLabel(file.kind)}
           </span>
           {file.protected ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-warning/20 bg-black/45 px-2 py-0.5 text-2xs font-bold uppercase tracking-wider text-warning backdrop-blur-md">
+            <span className="inline-flex items-center gap-1 rounded-full border border-warning/20 bg-black/45 px-2 py-0.5 text-2xs font-bold text-warning backdrop-blur-md">
               <LockKeyhole className="size-3" aria-hidden="true" />
               Locked
             </span>
           ) : null}
           {file.expiresAt ? (
             <span
-              className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/45 px-2 py-0.5 text-2xs font-bold uppercase tracking-wider text-white/80 backdrop-blur-md"
+              className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/45 px-2 py-0.5 text-2xs font-bold text-white/80 backdrop-blur-md"
               title={`Expires ${file.expiresAt}`}
             >
               <CalendarClock className="size-3" aria-hidden="true" />
@@ -129,19 +129,19 @@ export function FileCard({
             </span>
           ) : null}
           {file.quarantined ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-black/45 px-2 py-0.5 text-2xs font-bold uppercase tracking-wider text-destructive backdrop-blur-md">
+            <span className="inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-black/45 px-2 py-0.5 text-2xs font-bold text-destructive backdrop-blur-md">
               <ShieldAlert className="size-3" aria-hidden="true" />
               Quarantined
             </span>
           ) : null}
           {showOwner && file.ownerName ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/45 px-2 py-0.5 text-2xs font-bold uppercase tracking-wider text-white/75 backdrop-blur-md">
+            <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/45 px-2 py-0.5 text-2xs font-bold text-white/75 backdrop-blur-md">
               @{file.ownerName}
             </span>
           ) : null}
         </div>
 
-        <div className="absolute right-2 top-2 z-10 flex translate-y-[-4px] items-center gap-1 rounded-lg border border-white/10 bg-black/45 p-0.5 opacity-0 backdrop-blur-md transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
+        <div className="absolute right-2 top-2 z-10 flex translate-y-[-4px] items-center gap-1 rounded-lg border border-white/10 bg-black/45 p-0.5 opacity-0 backdrop-blur-md transition-[transform,opacity] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
           <CopyButton
             value={file.shareUrl || file.url}
             label="Copy URL"
@@ -260,6 +260,7 @@ export function FileRow({
           <span>{extensionLabel(file)}</span>
           <span className="text-muted-foreground/50">·</span>
           <span>{formatBytes(file.size)}</span>
+          <span className="hidden font-mono text-[10px] text-muted-foreground/80 sm:inline">{file.name}</span>
           {file.protected ? (
             <>
               <span className="text-muted-foreground/50">·</span>

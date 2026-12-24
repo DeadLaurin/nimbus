@@ -194,7 +194,7 @@ export function LinksPage({
           <EmptyState icon={<Link2 className="size-5" aria-hidden="true" />} title="No short links yet" description="Paste a long URL above and Nimbus will give you a compact link with click tracking." />
         ) : (
           <div className="glass-card overflow-hidden rounded-2xl">
-            <div className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1.65fr)_110px_105px_145px] gap-3 border-b border-border/40 px-4 py-2.5 text-2xs font-bold uppercase tracking-wider text-muted-foreground lg:grid">
+            <div className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1.65fr)_110px_105px_145px] gap-3 border-b border-border/40 px-4 py-2.5 text-2xs font-bold text-muted-foreground lg:grid">
               <span>Short link</span><span>Destination</span><span>Status</span><span className="text-right">Clicks</span><span className="text-right">Actions</span>
             </div>
             <div className="divide-y divide-border/30">

@@ -210,7 +210,7 @@ export function ApiPage({
             </div>
 
             <div className="mt-4 rounded-lg border border-primary/15 bg-primary/[0.06] p-3">
-              <p className="flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-primary">
+              <p className="flex items-center gap-1.5 text-2xs font-bold text-primary">
                 <CloudUpload className="size-3" aria-hidden="true" />
                 Compatible drop-in
               </p>
@@ -239,7 +239,7 @@ export function ApiPage({
           <div className="p-4">
             {freshToken?.secret ? (
               <div className="mb-3 rounded-xl border border-primary/25 bg-primary/[0.07] p-3">
-                <div className="flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-primary">
+                <div className="flex items-center gap-1.5 text-2xs font-bold text-primary">
                   <ShieldCheck className="size-3" aria-hidden="true" />
                   Copy this token now
                 </div>
@@ -379,7 +379,7 @@ export function ApiPage({
         <div className="overflow-x-auto">
           <table className="w-full min-w-[560px] text-left">
             <thead>
-              <tr className="border-b border-border/30 text-2xs uppercase tracking-wider text-muted-foreground">
+              <tr className="border-b border-border/30 text-2xs text-muted-foreground">
                 <th className="px-4 py-2.5 font-bold">Header</th>
                 <th className="px-4 py-2.5 font-bold">What it does</th>
               </tr>

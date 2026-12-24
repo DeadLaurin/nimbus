@@ -353,7 +353,7 @@ export function FileDetail({
             ) : file.mime === 'application/pdf' ? (
               <div className="relative flex h-[62vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-border/50 bg-card/80 shadow-2xl shadow-black/40">
                 <div className="flex shrink-0 items-center gap-2 border-b border-border/40 bg-card/90 px-3 py-2">
-                  <span className="inline-grid min-w-11 place-items-center rounded-md border border-primary/30 bg-primary/15 px-2 py-1 text-[10px] font-extrabold tracking-[0.12em] text-primary">
+                  <span className="inline-grid min-w-11 place-items-center rounded-md border border-primary/30 bg-primary/15 px-2 py-1 text-[10px] font-extrabold text-primary">
                     PDF
                   </span>
                   <div className="min-w-0 flex-1">
@@ -388,7 +388,7 @@ export function FileDetail({
                   )}
                 </div>
                 <p className="mt-4 text-sm font-medium">{file.originalName}</p>
-                <p className="mt-1 text-2xs uppercase tracking-wider text-muted-foreground">
+                <p className="mt-1 text-2xs text-muted-foreground">
                   {extensionLabel(file)} · Preview unavailable
                 </p>
               </div>
@@ -550,7 +550,7 @@ export function FileDetail({
                   className="mt-2 flex w-full items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary/10 px-3 py-2 text-left transition-colors hover:bg-primary/15 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                 >
                   <span className="min-w-0">
-                    <span className="block text-2xs font-bold uppercase tracking-wider text-primary">
+                    <span className="block text-2xs font-bold text-primary">
                       Short link
                     </span>
                     <span className="mt-0.5 block truncate font-mono text-2xs text-foreground/80">
@@ -567,7 +567,7 @@ export function FileDetail({
             </div>
 
             <div className="p-4">
-              <h3 className="text-2xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
+              <h3 className="text-2xs font-bold text-muted-foreground">
                 Details
               </h3>
               <dl className="mt-2.5 space-y-2.5 text-xs">
@@ -829,7 +829,7 @@ export function FileDetail({
                         onChange={(event) => setEditFrameCss(event.target.value)}
                         rows={3}
                         className="min-h-16 font-mono text-[11px]"
-                        placeholder="border: 2px solid #e9a24b; border-radius: 16px; padding: 10px;"
+                        placeholder="border: 2px solid #D45A54; border-radius: 16px; padding: 10px;"
                         aria-label="Custom frame CSS"
                       />
                       {frameCssRejected ? (
@@ -945,7 +945,7 @@ export function FileDetail({
                         className="block max-h-56 w-full rounded-md bg-black"
                       />
                     ) : (
-                      <div className="grid h-40 w-40 place-items-center rounded-md border border-border/40 bg-secondary/40 text-2xs uppercase tracking-wider text-muted-foreground">
+                      <div className="grid h-40 w-40 place-items-center rounded-md border border-border/40 bg-secondary/40 text-2xs text-muted-foreground">
                         {kindLabel(file.kind)}
                       </div>
                     )}

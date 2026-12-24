@@ -21,22 +21,22 @@ type ButtonSize = 'default' | 'sm' | 'lg' | 'icon' | 'iconSm';
 
 const variantClasses: Record<ButtonVariant, string> = {
   default:
-    'bg-primary text-primary-foreground shadow-sm shadow-black/20 hover:bg-primary/90 active:bg-primary/80',
+    'bg-primary text-primary-foreground hover:bg-[#E06A63] active:bg-[#C74F49]',
   secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
   outline:
-    'border border-input bg-background/40 text-foreground shadow-xs hover:border-border hover:bg-input/50',
-  ghost: 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground',
+    'border border-border bg-transparent text-foreground hover:border-primary/40 hover:bg-secondary/50',
+  ghost: 'text-muted-foreground hover:bg-secondary hover:text-foreground',
   destructive:
-    'bg-destructive text-destructive-foreground shadow-sm shadow-black/20 hover:bg-destructive/90',
+    'bg-destructive text-destructive-foreground hover:bg-destructive/90',
   link: 'text-primary underline-offset-4 hover:underline',
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
-  default: 'h-9 px-4 py-2 has-[>svg]:px-3',
-  sm: 'h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5',
-  lg: 'h-10 rounded-md px-6 has-[>svg]:px-4',
-  icon: 'size-9',
-  iconSm: 'size-8',
+  default: 'h-10 rounded-[10px] px-4 py-2 has-[>svg]:px-3.5',
+  sm: 'h-8 gap-1.5 rounded-lg px-3 has-[>svg]:px-2.5 text-xs',
+  lg: 'h-11 rounded-xl px-6 has-[>svg]:px-4',
+  icon: 'size-10 rounded-[10px]',
+  iconSm: 'size-8 rounded-lg',
 };
 
 export function buttonStyles({
@@ -77,8 +77,8 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
   return (
     <input
       className={cn(
-        'file:text-foreground placeholder:text-muted-foreground h-9 w-full min-w-0 rounded-md border border-input bg-input/30 px-3 py-1 text-sm shadow-xs transition-[color,box-shadow,border-color] outline-none',
-        'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        'file:text-foreground placeholder:text-muted-foreground h-10 w-full min-w-0 rounded-[10px] border border-border bg-input px-3 py-1.5 text-sm transition-[color,box-shadow,border-color] outline-none',
+        'focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25',
         'disabled:pointer-events-none disabled:opacity-50',
         className,
       )}
@@ -91,8 +91,8 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   return (
     <textarea
       className={cn(
-        'min-h-20 w-full resize-none rounded-md border border-input bg-input/30 px-3 py-2 text-sm shadow-xs outline-none transition-[color,box-shadow,border-color]',
-        'placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        'min-h-24 w-full resize-none rounded-[10px] border border-border bg-input px-3 py-2.5 text-sm outline-none transition-[color,box-shadow,border-color]',
+        'placeholder:text-muted-foreground focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25',
         className,
       )}
       {...props}
@@ -104,8 +104,8 @@ export function Select({ className, children, ...props }: SelectHTMLAttributes<H
   return (
     <select
       className={cn(
-        'h-9 w-full rounded-md border border-input bg-input/30 px-3 text-sm shadow-xs outline-none transition-[color,box-shadow,border-color]',
-        'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        'h-10 w-full rounded-[10px] border border-border bg-input px-3 text-sm outline-none transition-[color,box-shadow,border-color]',
+        'focus-visible:border-primary/70 focus-visible:ring-2 focus-visible:ring-primary/25',
         'disabled:pointer-events-none disabled:opacity-50',
         className,
       )}
@@ -161,7 +161,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        'inline-flex w-fit shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-2xs font-bold uppercase tracking-wider',
+        'inline-flex w-fit shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium',
         badgeClasses[variant],
         className,
       )}

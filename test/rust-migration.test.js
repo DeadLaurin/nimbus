@@ -146,7 +146,7 @@ test('Rust serves migrated Node credentials and public URLs with the source unav
     assert.ok(address, line);
     const health = await fetch('http://' + address + '/api/health', { signal: AbortSignal.timeout(5000) });
     assert.equal(health.status, 200);
-    assert.deepEqual(await health.json(), { ok: true, setupRequired: false, version: '1.8.0' });
+    assert.deepEqual(await health.json(), { ok: true, setupRequired: false, version: '2.0.0' });
     const request = (pathname, options = {}) => fetch('http://' + address + pathname, {
       redirect: 'manual', signal: AbortSignal.timeout(10000), ...options,
     });

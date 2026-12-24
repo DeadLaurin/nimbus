@@ -7,7 +7,6 @@ import {
   Globe2,
   KeyRound,
   LoaderCircle,
-  LockKeyhole,
   Server,
   ShieldCheck,
   Sparkles,
@@ -108,18 +107,15 @@ export function SetupWizard({
   }
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-hidden bg-background">
-      <div className="pointer-events-none absolute inset-0 opacity-[0.18] hairline-grid" aria-hidden="true" />
-      <header className="relative flex items-center justify-between px-5 py-5 sm:px-10">
-        <div className="flex items-center gap-2.5">
-          <span className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-black/30">
+    <div className="relative flex min-h-dvh flex-col bg-background">
+      <header className="relative flex items-center justify-between px-5 py-5 sm:px-10 lg:px-16">
+        <div className="flex items-center gap-3">
+          <span className="grid size-10 place-items-center rounded-xl border border-border bg-card text-primary">
             <CloudUpload className="size-5" aria-hidden="true" />
           </span>
           <div>
-            <p className="text-base font-semibold tracking-tight">{bootstrap?.name || 'Nimbus'}</p>
-            <p className="text-2xs font-bold uppercase tracking-[0.16em] text-muted-foreground">
-              First-run setup
-            </p>
+            <p className="text-lg font-semibold tracking-[-0.03em]">{bootstrap?.name || 'Nimbus'}</p>
+            <p className="text-[11px] text-muted-foreground">First-run setup</p>
           </div>
         </div>
         <Badge variant="outline">
@@ -128,56 +124,32 @@ export function SetupWizard({
         </Badge>
       </header>
 
-      <main className="relative mx-auto flex w-full max-w-5xl flex-1 items-center px-4 py-6 sm:px-6">
-        <div className="grid w-full gap-6 lg:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)] lg:items-center">
+      <main className="relative mx-auto flex w-full max-w-[1180px] flex-1 items-center px-5 py-8 sm:px-8 lg:px-16">
+        <div className="grid w-full gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)] lg:items-center lg:gap-14">
           <div className="hidden lg:block">
-            <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-2xs font-bold uppercase tracking-[0.14em] text-primary">
-              <Sparkles className="size-3" aria-hidden="true" />
-              A clean slate
-            </div>
-            <h1 className="mt-5 max-w-sm text-3xl font-bold tracking-tight">
-              Your server.
+            <span className="mb-8 block h-px w-12 bg-primary" aria-hidden="true" />
+            <h1 className="max-w-[11ch] text-[54px] font-normal leading-[1.0] tracking-[-0.045em] xl:text-[64px]">
+              Your server
               <br />
-              <span className="text-primary">Your rules.</span>
+              <span className="text-muted-foreground">Your rules</span>
             </h1>
-            <p className="mt-4 max-w-sm text-sm leading-relaxed text-muted-foreground">
-              Create the owner account, choose how Nimbus is served, and start with a workspace
-              that is entirely yours. There is no demo data and no seeded content.
+            <p className="mt-7 max-w-[38ch] text-[15px] leading-[1.7] text-muted-foreground">
+              Create the owner account and choose how Nimbus is served. No demo data or seeded
+              content
             </p>
-            <div className="mt-8 space-y-3">
-              <SetupFeature icon={UserRound} title="Owner account" text="One administrator, more users later." />
-              <SetupFeature icon={Globe2} title="Your domain" text="Managed Caddy or your own proxy." />
-              <SetupFeature icon={LockKeyhole} title="Private from day one" text="Passkeys and 2FA available after setup." />
-            </div>
           </div>
 
-          <div className="glass-card rounded-2xl p-4 sm:p-6">
+          <div className="rounded-2xl border border-border bg-card p-5 sm:p-7">
             {step < 3 ? (
-              <div className="mb-5 flex items-center gap-2">
+              <div className="mb-6 flex items-center gap-2">
                 {[0, 1, 2].map((index) => (
-                  <div key={index} className="flex flex-1 items-center gap-2">
-                    <span
-                      className={cn(
-                        'grid size-6 shrink-0 place-items-center rounded-full border text-[10px] font-bold',
-                        index < step
-                          ? 'border-success/30 bg-success/15 text-success'
-                          : index === step
-                            ? 'border-primary/30 bg-primary/15 text-primary'
-                            : 'border-border/50 bg-secondary/50 text-muted-foreground',
-                      )}
-                    >
-                      {index < step ? <Check className="size-3" aria-hidden="true" /> : index + 1}
-                    </span>
-                    <span
-                      className={cn(
-                        'hidden text-2xs font-medium sm:block',
-                        index === step ? 'text-foreground' : 'text-muted-foreground',
-                      )}
-                    >
-                      {['Account', 'Serving', 'Review'][index]}
-                    </span>
-                    {index < 2 ? <span className="h-px flex-1 bg-border/40" /> : null}
-                  </div>
+                  <span
+                    key={index}
+                    className={cn(
+                      'h-1 flex-1 rounded-full transition-colors',
+                      index <= step ? 'bg-primary' : 'bg-border',
+                    )}
+                  />
                 ))}
               </div>
             ) : null}
@@ -185,9 +157,9 @@ export function SetupWizard({
             {step === 0 ? (
               <form onSubmit={next} className="space-y-3.5">
                 <div>
-                  <p className="eyebrow text-primary">Step 1</p>
-                  <h2 className="mt-1 text-lg font-bold tracking-tight">Create the owner account</h2>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  <p className="text-[11px] font-medium text-muted-foreground">Step 1 of 3</p>
+                  <h2 className="mt-1.5 text-[22px] font-medium tracking-[-0.03em]">Create the owner account</h2>
+                  <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
                     This account can manage users, quotas, reports, backups, and updates.
                   </p>
                 </div>
@@ -271,9 +243,9 @@ export function SetupWizard({
             {step === 1 ? (
               <form onSubmit={next} className="space-y-4">
                 <div>
-                  <p className="eyebrow text-primary">Step 2</p>
-                  <h2 className="mt-1 text-lg font-bold tracking-tight">Name and serving</h2>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  <p className="text-[11px] font-medium text-muted-foreground">Step 2 of 3</p>
+                  <h2 className="mt-1.5 text-[22px] font-medium tracking-[-0.03em]">Name and serving</h2>
+                  <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
                     This origin is used for file links, passkeys, and optional automatic HTTPS.
                   </p>
                 </div>
@@ -324,7 +296,7 @@ export function SetupWizard({
                 </div>
 
                 {caddyMode === 'managed' ? (
-                  <div className="space-y-3 rounded-xl border border-primary/20 bg-primary/[0.05] p-3.5">
+                  <div className="space-y-3 rounded-xl border border-border bg-background/40 p-4">
                     <div className="flex items-start gap-2">
                       <Globe2 className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
                       <p className="text-2xs leading-relaxed text-muted-foreground">
@@ -375,15 +347,15 @@ export function SetupWizard({
             ) : null}
 
             {step === 2 ? (
-              <div className="space-y-4">
+              <div className="space-y-5">
                 <div>
-                  <p className="eyebrow text-primary">Step 3</p>
-                  <h2 className="mt-1 text-lg font-bold tracking-tight">Ready to create</h2>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  <p className="text-[11px] font-medium text-muted-foreground">Step 3 of 3</p>
+                  <h2 className="mt-1.5 text-[22px] font-medium tracking-[-0.03em]">Ready to create</h2>
+                  <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
                     No demo files, users, or seed content will be added.
                   </p>
                 </div>
-                <div className="divide-y divide-border/30 overflow-hidden rounded-xl border border-border/40">
+                <div className="divide-y divide-border overflow-hidden rounded-xl border border-border">
                   <ReviewRow label="Owner" value={`${displayName || username} (${username})`} icon={UserRound} />
                   <ReviewRow label="Site name" value={siteName} icon={Sparkles} />
                   <ReviewRow
@@ -436,7 +408,7 @@ export function SetupWizard({
                   ready for its first upload.
                 </p>
                 {result.caddy && result.caddy.ok === false ? (
-                  <div className="mt-4 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2.5 text-left">
+                  <div className="mt-4 rounded-xl border border-warning/25 bg-warning/10 px-3.5 py-3 text-left">
                     <p className="text-xs font-medium text-warning">Caddy did not start</p>
                     <p className="mt-0.5 text-2xs leading-relaxed text-warning/80">
                       {result.caddy.error}. You can retry from Admin → Server after checking ports,
@@ -444,7 +416,7 @@ export function SetupWizard({
                     </p>
                   </div>
                 ) : result.caddy?.ok ? (
-                  <div className="mt-4 rounded-lg border border-success/25 bg-success/10 px-3 py-2.5 text-2xs text-success">
+                  <div className="mt-4 rounded-xl border border-success/25 bg-success/10 px-3.5 py-3 text-xs text-success">
                     Managed Caddy is running for {caddyDomain}.
                   </div>
                 ) : null}
@@ -461,28 +433,6 @@ export function SetupWizard({
       <footer className="relative px-5 py-4 text-center text-[10px] text-muted-foreground">
         Self-hosted · No telemetry · Your data stays on this machine
       </footer>
-    </div>
-  );
-}
-
-function SetupFeature({
-  icon: Icon,
-  title,
-  text,
-}: {
-  icon: typeof UserRound;
-  title: string;
-  text: string;
-}) {
-  return (
-    <div className="flex items-start gap-3 rounded-xl border border-border/40 bg-card/40 p-3">
-      <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-        <Icon className="size-4" aria-hidden="true" />
-      </div>
-      <div>
-        <p className="text-xs font-medium">{title}</p>
-        <p className="mt-0.5 text-2xs text-muted-foreground">{text}</p>
-      </div>
     </div>
   );
 }
@@ -510,11 +460,11 @@ function ChoiceCard({
       onClick={() => { if (!disabled) onClick(); }}
       disabled={disabled}
       className={cn(
-        'relative rounded-xl border p-3 text-left transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+        'relative rounded-xl border p-3.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-primary/35 focus-visible:outline-none',
         disabled && 'cursor-not-allowed opacity-50',
         selected
-          ? 'border-primary/40 bg-primary/[0.07]'
-          : 'border-border/40 bg-input/20 hover:border-border/70 hover:bg-secondary/30',
+          ? 'border-primary/60 bg-primary/[0.07]'
+          : 'border-border bg-background/40 hover:border-primary/30 hover:bg-secondary/40',
       )}
     >
       <div className="flex items-center gap-2">
@@ -537,9 +487,9 @@ function ReviewRow({
   icon: typeof UserRound;
 }) {
   return (
-    <div className="flex items-center gap-3 bg-input/15 px-3 py-2.5">
+    <div className="flex items-center gap-3 bg-background/30 px-3.5 py-3">
       <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="w-24 shrink-0 text-2xs text-muted-foreground">{label}</span>
+      <span className="w-24 shrink-0 text-[11px] text-muted-foreground">{label}</span>
       <span className="min-w-0 flex-1 truncate text-right text-xs text-foreground/90">{value}</span>
     </div>
   );
@@ -547,7 +497,7 @@ function ReviewRow({
 
 function ErrorBox({ message }: { message: string }) {
   return (
-    <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+    <div className="rounded-[10px] border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs leading-relaxed text-destructive">
       {message}
     </div>
   );
